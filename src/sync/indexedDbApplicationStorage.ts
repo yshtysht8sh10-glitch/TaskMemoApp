@@ -120,12 +120,18 @@ export class IndexedDbTaskMemoApplicationJournal implements ApplicationJournalPe
         if (source?.localRecoveryMode || source?.journal != null ||
             ((source?.authoritativeRecoveryPlan || legacyJournal !== null) && !completedArchive))
           throw new Error('復旧/保存待ちの原本があります。切替を停止しました。');
-        const raw = source?.committed ?? legacyCommitted;
-        if (!raw) throw new Error('切替元の保存済みデータがありません。空初期化せず停止しました。');
-        assertVersion3Baseline(raw, baseline);
-        // null on the active IDB source must not fall back to an archived legacy WAL.
-        const copied = prepareVersion3Copy(raw, source ? source.journal : legacyJournal);
-        store.add({ ...source, scope, legacyFingerprint: emptyFingerprint, committed: copied, journal: null });
+        if (!source && legacyCommitted === null && legacyJournal === null) {
+          // Fresh authenticated Ver3 device, not a V2 migration. The normal
+          // receive path hydrates Cloud data; no local defaults become operations.
+          store.add({ scope, legacyFingerprint: emptyFingerprint, committed: null, journal: null });
+        } else {
+          const raw = source?.committed ?? legacyCommitted;
+          if (!raw) throw new Error('切替元の保存済みデータがありません。空初期化せず停止しました。');
+          assertVersion3Baseline(raw, baseline);
+          // null on the active IDB source must not fall back to an archived legacy WAL.
+          const copied = prepareVersion3Copy(raw, source ? source.journal : legacyJournal);
+          store.add({ ...source, scope, legacyFingerprint: emptyFingerprint, committed: copied, journal: null });
+        }
       }
       await done;
       return new IndexedDbTaskMemoApplicationJournal(database, scope);

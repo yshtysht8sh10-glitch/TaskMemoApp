@@ -1,6 +1,6 @@
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from "@firebase/rules-unit-testing";
 import { collection, getDocs, doc, getDoc, runTransaction, setDoc, Timestamp, type Firestore } from "firebase/firestore";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateNKeysBetween } from 'fractional-indexing';
 
 import { createNode, hardDeleteNode, updateNode } from "../domain/nodeOperations";
@@ -12,13 +12,16 @@ import { TaskMemoV2ApplicationStore } from "./taskMemoApplicationStore";
 import { TaskMemoV2SyncController } from "./taskMemoV2SyncController";
 import { nodeToV2Value } from './nodeV2Codec';
 import { runSyncSelfRepair } from "./syncSelfRepair";
-import type { IndexedDbTaskMemoApplicationJournal } from "./indexedDbApplicationStorage";
+import { IDBFactory } from 'fake-indexeddb';
+import { IndexedDbTaskMemoApplicationJournal } from "./indexedDbApplicationStorage";
 import { beginSelfRepairDiagnostics, finishSelfRepairDiagnostics, getSelfRepairDiagnostics } from "./selfRepairDiagnostics";
 import { applyRevisionOperation } from "./revisionModel";
 import type { SyncOperation } from "./types";
 import { skipRoutineOccurrence, clearRoutineSkip, completeRoutineOccurrence, setRoutineResult, clearRoutineResult } from '../domain/routine';
 import { completionHistoryGroups } from '../domain/completionHistory';
 import { completeRoutineDefinition, resumeRoutineDefinition, isRoutineDefinitionCompleted } from '../domain/routineLifecycle';
+
+vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: async () => null } }));
 
 const enabled = process.env.TASKMEMO_EMULATOR_E2E === "1";
 const waitFor = async (predicate: () => boolean, timeout = 5_000) => {
@@ -75,6 +78,44 @@ describe.runIf(enabled)("V2 Firestore Emulator", () => {
       await a.redo(); await ca.flush(); await waitFor(() => (b.nodes.find(node => node.id === 'routine') as MemoNode).routineOutcomes?.['2026-11-26']?.state === 'pending');
     } finally { ca.stop(); cb.stop(); }
   }, 20000);
+
+  it('fresh Ver3 PC hydrates existing Cloud without initial writes, then edits and restarts normally', async () => {
+    const saved: MemoNode = { id: 'cloud-start', type: 'memo', memoType: 'task', parentId: null, sortKey: 'a0',
+      title: 'Cloud original', body: 'keep body', status: 'active', completedAt: null, dueAt: null, duePreset: 'none',
+      createdAt: now(0), updatedAt: now(0), deletedAt: null };
+    const record = { value: nodeToV2Value(saved), revision: 4, lastOpId: 'cloud:4', lastDeviceId: 'cloud', lastLocalSeq: 4, operationType: 'update' as const };
+    await environment.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'users/owner/syncMetadataV2/compatibility'), { ...v2Gate, minimumSyncProtocol: 3 });
+      await setDoc(doc(context.firestore(), 'users/owner/nodesV2/cloud-start'), { ownerUid: 'owner', schemaVersion: 2, dataVersion: 3, record });
+    });
+    const db = environment.authenticatedContext('owner').firestore() as unknown as Firestore;
+    const api = createFirebaseSyncAdapter(db, 'owner', 'test', { emulator: true });
+    await api.connect();
+    const baseline = await api.readRecoverySnapshot!();
+    const factory = new IDBFactory(), scope = 'demo-taskmemo-v2/owner';
+    const persistence = await IndexedDbTaskMemoApplicationJournal.openVersion3(scope, baseline, factory);
+    const app = await TaskMemoV2ApplicationStore.open(persistence, [], { deviceId: 'fresh-pc', dataVersion: 3,
+      writePermission: () => api.dataVersionValid === true && api.dataVersion === 3 });
+    const controller = new TaskMemoV2SyncController(app, api);
+    try {
+      await controller.start(); await waitFor(() => controller.snapshotSource === 'server');
+      expect(app.nodes).toEqual([saved]); expect(app.outbox).toEqual([]);
+      expect((await getDoc(doc(db, 'users/owner/nodesV2/cloud-start'))).data()!.record).toEqual(record);
+      expect((await api.readRecoverySnapshot!()).receiptDocumentCount).toBe(0);
+      await controller.commandLocal('edit', 'update', nodes => updateNode(nodes, saved.id, { title: 'PC explicit edit' }, now(1)));
+      await controller.flush();
+      // commandLocal confirms local CAS; the same-generation auto drain may still be in flight.
+      await waitFor(() => app.outbox.length === 0);
+      expect((await getDoc(doc(db, 'users/owner/nodesV2/cloud-start'))).data()!.record.value.title).toBe('PC explicit edit');
+      expect((await api.readRecoverySnapshot!()).receiptDocumentCount).toBe(1);
+      controller.stop();
+      const raw = await persistence.loadCommitted();
+      const restarted = await IndexedDbTaskMemoApplicationJournal.openVersion3(scope, await api.readRecoverySnapshot!(), factory);
+      expect(await restarted.loadCommitted()).toBe(raw);
+      const reopened = await TaskMemoV2ApplicationStore.open(restarted, [], { deviceId: 'ignored', dataVersion: 3 });
+      expect(reopened.nodes).toEqual(app.nodes); expect(reopened.outbox).toEqual([]);
+    } finally { controller.stop(); }
+  });
 
   it('applies the real SDK initial snapshot through one atomic envelope commit and skips an identical restart', async () => {
     const keys = generateNKeysBetween(null, null, 50);
