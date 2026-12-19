@@ -488,13 +488,24 @@ export function createFirebaseSyncAdapter(
     },
     async connect() {
       try {
-        const global = await getDocFromServer(doc(db, "syncControl", "current"));
-        if (global.data()?.schemaVersion !== 1 || global.data()?.writesEnabled !== true)
+        const gateRef = doc(db, "users", uid, "syncMetadataV2", "compatibility");
+        const [controlRead, gateRead] = await Promise.allSettled([
+          getDocFromServer(doc(db, "syncControl", "current")),
+          getDocFromServer(gateRef),
+        ]);
+        if (controlRead.status === "rejected") throw controlRead.reason;
+        const global = controlRead.value.data();
+        if (global?.schemaVersion !== 1 || global?.writesEnabled !== true)
           throw { code: "permission-denied", message: "同期はmaintenance中です。" };
-        let gate = await getDocFromServer(doc(db, "users", uid, "syncMetadataV2", "compatibility"));
+        if (gateRead.status === "rejected") throw gateRead.reason;
+        let gate = gateRead.value;
         if (!gate.exists() && options.ensureAccountReady) {
-          await options.ensureAccountReady();
-          gate = await getDocFromServer(doc(db, "users", uid, "syncMetadataV2", "compatibility"));
+          // An absent result from before control validation must not trigger provisioning.
+          gate = await getDocFromServer(gateRef);
+          if (!gate.exists()) {
+            await options.ensureAccountReady();
+            gate = await getDocFromServer(gateRef);
+          }
         }
         try {
           const next = dataVersion(validateCompatibilityGate(gate.exists() ? gate.data() : undefined).minimumSyncProtocol);

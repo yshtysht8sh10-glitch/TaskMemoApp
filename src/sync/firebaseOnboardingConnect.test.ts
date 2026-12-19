@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFirebaseSyncAdapter } from './firebaseSyncAdapter';
 
-const state = vi.hoisted(() => ({ documents: new Map<string, unknown>(), reads: [] as string[], failure: null as unknown }));
+const state = vi.hoisted(() => ({ documents: new Map<string, unknown>(), reads: [] as string[], failure: null as unknown, controlDelay: undefined as Promise<void> | undefined }));
 vi.mock('firebase/firestore', () => ({
   doc: (_db: unknown, ...parts: string[]) => parts.join('/'),
   getDocFromServer: async (path: string) => {
     state.reads.push(path);
+    if (path === "syncControl/current") await state.controlDelay;
     if (state.failure) throw state.failure;
     return { exists: () => state.documents.has(path), data: () => state.documents.get(path) };
   },
@@ -24,7 +25,7 @@ describe('real SDK adapter missing-gate onboarding order', () => {
     expect(state.documents.has(gatePath)).toBe(false);
   });
   beforeEach(() => {
-    state.documents.clear(); state.reads = []; state.failure = null;
+    state.documents.clear(); state.reads = []; state.failure = null; state.controlDelay = undefined;
     state.documents.set(globalPath, { schemaVersion: 1, writesEnabled: true });
   });
   it('waits for trusted onboarding before server gate re-read and validation', async () => {
@@ -33,18 +34,31 @@ describe('real SDK adapter missing-gate onboarding order', () => {
     const ensure = vi.fn(async () => { await pending; state.documents.set(gatePath, gate); });
     const connection = adapter(ensure).connect();
     await vi.waitFor(() => expect(ensure).toHaveBeenCalledOnce());
-    expect(state.reads).toEqual([globalPath, gatePath]);
-    finish(); await connection;
     expect(state.reads).toEqual([globalPath, gatePath, gatePath]);
+    finish(); await connection;
+    expect(state.reads).toEqual([globalPath, gatePath, gatePath, gatePath]);
+  });
+  it('reads the compatibility gate while control is pending without onboarding in maintenance', async () => {
+    let release!: () => void;
+    state.controlDelay = new Promise<void>(resolve => { release = resolve; });
+    state.documents.set(globalPath, { schemaVersion: 1, writesEnabled: false });
+    const ensure = vi.fn();
+    const connecting = adapter(ensure).connect();
+    const stopped = expect(connecting).rejects.toMatchObject({ message: '同期はmaintenance中です。' });
+    try {
+      expect(state.reads).toEqual([globalPath, gatePath]);
+      expect(ensure).not.toHaveBeenCalled();
+    } finally { release(); await stopped; }
+    expect(ensure).not.toHaveBeenCalled();
   });
   it('preserves App Check/callable failure rather than replacing it with missing-gate error', async () => {
     await expect(adapter(async () => { throw { code: 'functions/unauthenticated', message: 'App Check rejected' }; }).connect())
       .rejects.toMatchObject({ message: 'App Check rejected' });
-    expect(state.reads).toEqual([globalPath, gatePath]);
+    expect(state.reads).toEqual([globalPath, gatePath, gatePath]);
   });
   it('fails closed if backend returns but server gate remains absent', async () => {
     await expect(adapter(async () => {}).connect()).rejects.toMatchObject({ kind: 'permanent', message: expect.stringContaining('gateがありません') });
-    expect(state.reads).toEqual([globalPath, gatePath, gatePath]);
+    expect(state.reads).toEqual([globalPath, gatePath, gatePath, gatePath]);
   });
   it('reproduces the reported exact error when the caller supplies no onboarding callback', async () => {
     await expect(adapter().connect()).rejects.toMatchObject({ kind: 'permanent', message: expect.stringContaining('同期compatibility gateがありません') });

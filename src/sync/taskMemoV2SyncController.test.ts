@@ -26,6 +26,26 @@ const memo = (): MemoNode => ({ id: "memo-a", type: "memo", parentId: null, sort
 const provisionedRoutineRoot = (): CategoryNode => ({ id: "system-routine", type: "category", categoryKind: "routineRoot", parentId: null, sortKey: "zzzz", title: "ルーティーン", createdAt: new Date("2026-09-19T00:00:00.000Z"), updatedAt: new Date("2026-09-19T00:00:00.000Z"), deletedAt: null });
 
 describe("V2 listener controller", () => {
+  it('fetches both Ver3 profile documents before initializing them or subscribing', async () => {
+    const store = await TaskMemoV2ApplicationStore.open(new MemoryPersistence(), [memo()], { deviceId: 'profile-test', dataVersion: 3 });
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const readPinnedNote = vi.fn(async () => { await wait; return undefined; });
+    const readFeatures = vi.fn(async () => undefined);
+    const subscribe = vi.fn(() => () => {});
+    const controller = new TaskMemoV2SyncController(store, {
+      dataVersion: 3, connect: async () => {}, readPinnedNote, readFeatures, subscribe,
+      upload: async op => ({ opId: op.opId }),
+    });
+    const starting = controller.start();
+    try {
+      await vi.waitFor(() => expect(readPinnedNote).toHaveBeenCalledOnce());
+      expect(readFeatures).toHaveBeenCalledOnce();
+      expect(subscribe).not.toHaveBeenCalled();
+    } finally { release(); await starting; controller.stop(); }
+    expect(subscribe).toHaveBeenCalledOnce();
+  });
+
   it('text save commits locally, flushes the existing Outbox, and reports failed upload without undoing the save', async () => {
     const persistence = new MemoryPersistence();
     persistence.writeAtomic = async (expected, value) => {

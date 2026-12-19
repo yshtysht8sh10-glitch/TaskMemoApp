@@ -89,10 +89,22 @@ export class TaskMemoV2SyncController {
       this.ownershipAssessment = 'ready';
       this.onChange();
       if (!this.store.pendingOwnership) {
-        await this.store.initializePinnedNote(await this.adapter.readPinnedNote?.());
-        await this.store.initializeFeatures(await this.adapter.readFeatures?.());
+        if (this.store.dataVersion === 3) {
+          const [pinnedNote, features] = await Promise.all([
+            this.adapter.readPinnedNote?.(), this.adapter.readFeatures?.(),
+          ]);
+          if (generation !== this.generation) return;
+          await this.store.initializePinnedNote(pinnedNote);
+          if (generation !== this.generation) return;
+          await this.store.initializeFeatures(features);
+        } else {
+          await this.store.initializePinnedNote(await this.adapter.readPinnedNote?.());
+          await this.store.initializeFeatures(await this.adapter.readFeatures?.());
+        }
+        if (generation !== this.generation) return;
         await this.store.queuePinnedNoteOperation();
       }
+      if (generation !== this.generation) return;
       this.unsubscribe = this.adapter.subscribe?.(
         async (record) => {
           await this.receiveRecords([record], generation);
