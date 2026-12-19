@@ -26,12 +26,12 @@ export function chooseMemoDeadline(choice: MemoDeadlineChoice, now = new Date(),
  * If presets coincide, the first displayed (possibly merged) choice wins. */
 export function selectedMemoDeadlineChoice(preset: DuePreset, custom: string,
   choices: readonly { key: MemoDeadlineChoice }[], now = new Date(),
-  granularity: TodayGranularity = 'amPm', original?: { duePreset: DuePreset; dueAt: Date | null } | null): MemoDeadlineChoice | null {
+  granularity: TodayGranularity = 'amPm', original?: { duePreset: DuePreset; dueAt: Date | null } | null, edited = false): MemoDeadlineChoice | null {
   if (preset === 'none') return choices.some(item => item.key === 'none') ? 'none' : null;
-  if (original && original.duePreset === preset && !original.dueAt)
+  if (!edited && original && original.duePreset === preset && !original.dueAt)
     return choices.some(item => item.key === 'none') ? 'none' : null;
   // The editor shows minutes but preserves an unchanged stored instant's seconds/ms.
-  const value = original && original.duePreset === preset && original.dueAt && custom === formatDateTimeInput(original.dueAt)
+  const value = !edited && original && original.duePreset === preset && original.dueAt && custom === formatDateTimeInput(original.dueAt)
     ? original.dueAt : parseLocalDateTime(custom);
   if (value) {
     for (const item of choices) {
@@ -44,8 +44,8 @@ export function selectedMemoDeadlineChoice(preset: DuePreset, custom: string,
 }
 
 export function memoDeadlineDraft(preset: DuePreset, custom: string, context?: DeadlineCreateContext,
-  now = new Date(), original?: { duePreset: DuePreset; dueAt: Date | null } | null) {
-  if (!context && original && original.duePreset === preset &&
+  now = new Date(), original?: { duePreset: DuePreset; dueAt: Date | null } | null, edited = false) {
+  if (!edited && !context && original && original.duePreset === preset &&
     (!original.dueAt || custom === formatDateTimeInput(original.dueAt)))
     return { duePreset: original.duePreset, dueAt: original.dueAt };
   let dueAt = context && !context.dueEditable ? context.initialDueAt : dueDateForPreset(preset, now);

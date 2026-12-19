@@ -28,6 +28,31 @@ it('highlights the actual tomorrow value on reopen and direct date edits without
   } finally { await act(async () => root.unmount()); vi.useRealTimers(); }
 });
 
+it.each([null, new Date(2026, 10, 19, 23, 59, 43, 100)])('preserves an untouched legacy deadline %s and allows an explicit same-minute preset', async dueAt => {
+  vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(2026, 10, 18, 8));
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const original = { duePreset: 'custom' as const, dueAt };
+  const host = document.createElement('div'), root = createRoot(host), save = vi.fn();
+  function EditorHarness() {
+    const [custom, setCustom] = useState('2026/11/19 23:59');
+    const [edited, setEdited] = useState(false);
+    return <><MemoDeadlineField preset="custom" custom={custom} original={original} edited={edited}
+      styles={styles} visibleGroupIds={new Set(allDeadlineGroupIds())} granularity="today"
+      onChange={(_, value) => { if (value !== undefined) { setCustom(value); setEdited(true); } }} />
+      <button onClick={() => save(memoDeadlineDraft('custom', custom, undefined, new Date(), original, edited))}>保存</button></>;
+  }
+  const click = async (label: string) => act(async () => { [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith(label))!.click(); });
+  try {
+    await act(async () => root.render(<EditorHarness />));
+    await click('保存');
+    expect(save).toHaveBeenLastCalledWith({ duePreset: 'custom', dueAt });
+    await click('明日');
+    expect([...host.querySelectorAll('[aria-pressed="true"]')].map(b => b.textContent)).toEqual(['明日（11/19）']);
+    await click('保存');
+    expect(save).toHaveBeenLastCalledWith({ duePreset: 'custom', dueAt: new Date(2026, 10, 19, 23, 59) });
+  } finally { await act(async () => root.unmount()); vi.useRealTimers(); }
+});
+
 it('uses the current display settings instead of showing disabled presets', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const change = vi.fn(), host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
