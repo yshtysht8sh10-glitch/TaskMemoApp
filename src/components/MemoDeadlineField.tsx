@@ -5,8 +5,9 @@ import type { DeadlineGroupKey, TodayGranularity } from '../domain/deadlineView'
 import { DateTimeField } from './DateTimeField';
 
 /** Used only by ordinary Memo editing. Routine editing has its own time/rule fields. */
-export function MemoDeadlineField({ preset, custom, onChange, styles, visibleGroupIds, granularity, original }: {
+export function MemoDeadlineField({ preset, custom, onChange, styles, visibleGroupIds, granularity, original, edited }: {
   preset: DuePreset; custom: string;
+  edited?: boolean;
   original?: { duePreset: DuePreset; dueAt: Date | null } | null;
   visibleGroupIds: ReadonlySet<DeadlineGroupKey>; granularity: TodayGranularity;
   onChange: (preset: DuePreset, custom?: string) => void;
@@ -15,7 +16,7 @@ export function MemoDeadlineField({ preset, custom, onChange, styles, visibleGro
 }) {
   const now = new Date();
   const choices = memoDeadlineChoices(visibleGroupIds, granularity, now);
-  const selectedKey = selectedMemoDeadlineChoice(preset, custom, choices, now, granularity, original);
+  const selectedKey = selectedMemoDeadlineChoice(preset, custom, choices, now, granularity, original, edited);
   return <>
     <View style={styles.chips}>
       {choices.map(item => {

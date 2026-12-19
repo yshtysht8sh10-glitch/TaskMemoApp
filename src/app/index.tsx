@@ -1972,6 +1972,7 @@ function EditorModal({
   const [preset, setPreset] = useState<DuePreset>(
     initialMemo?.duePreset ?? dueContext?.initialDuePreset ?? "today",
   );
+  const [deadlineEdited, setDeadlineEdited] = useState(false);
   const [custom, setCustom] = useState(() =>
     formatDateTimeInput(
       initialMemo?.dueAt ?? dueContext?.initialDueAt ?? dueDateForPreset(initialMemo?.duePreset ?? "today") ?? new Date(),
@@ -1992,7 +1993,7 @@ function EditorModal({
   const [routineTime, setRoutineTime] = useState(() => initialMemo?.dueAt
     ? `${String(initialMemo.dueAt.getHours()).padStart(2, '0')}:${String(initialMemo.dueAt.getMinutes()).padStart(2, '0')}`
     : '23:59');
-  const signature = JSON.stringify([title, body, preset, custom, status, repeatFrequency, repeatInterval, repeatStartsOn, routineTime]);
+  const signature = JSON.stringify([title, body, preset, custom, status, repeatFrequency, repeatInterval, repeatStartsOn, routineTime, deadlineEdited]);
   const committedSignature = useRef(signature);
   const savingRef = useRef(false);
   useEffect(() => {
@@ -2006,11 +2007,11 @@ function EditorModal({
     const nextInterval = String(memo.repeatRule?.interval ?? 1);
     const nextStartsOn = memo.repeatRule?.startsOn ?? repeatStartsOn;
     const nextRoutineTime = memo.dueAt ? `${String(memo.dueAt.getHours()).padStart(2, '0')}:${String(memo.dueAt.getMinutes()).padStart(2, '0')}` : '23:59';
-    const nextSignature = JSON.stringify([nextTitle, nextBody, nextPreset, nextCustom, nextStatus, nextFrequency, nextInterval, nextStartsOn, nextRoutineTime]);
+    const nextSignature = JSON.stringify([nextTitle, nextBody, nextPreset, nextCustom, nextStatus, nextFrequency, nextInterval, nextStartsOn, nextRoutineTime, false]);
     if (nextSignature === signature) return;
     const timer = setTimeout(() => {
       committedSignature.current = nextSignature;
-      setTitle(nextTitle); setBody(nextBody); setPreset(nextPreset); setCustom(nextCustom);
+      setTitle(nextTitle); setBody(nextBody); setPreset(nextPreset); setCustom(nextCustom); setDeadlineEdited(false);
       setStatus(nextStatus); setRepeatFrequency(nextFrequency); setRepeatInterval(nextInterval); setRepeatStartsOn(nextStartsOn); setRoutineTime(nextRoutineTime);
     }, 0);
     return () => clearTimeout(timer);
@@ -2076,7 +2077,7 @@ function EditorModal({
       });
     }
     let deadline;
-    try { deadline = memoDeadlineDraft(preset, custom, dueContext, new Date(), memo); }
+    try { deadline = memoDeadlineDraft(preset, custom, dueContext, new Date(), memo, deadlineEdited); }
     catch (error) {
       if (close) appAlert("入力エラー", (error as Error).message);
       return false;
@@ -2245,9 +2246,9 @@ function EditorModal({
                     ) : (
                       <>
                         <MemoDeadlineField preset={preset} custom={custom} styles={styles}
-                          original={memo}
+                          original={memo} edited={deadlineEdited}
                           visibleGroupIds={visibleGroupIds} granularity={todayGranularity}
-                          onChange={(next, value) => { setPreset(next); if (value !== undefined) setCustom(value); }} />
+                          onChange={(next, value) => { setPreset(next); setDeadlineEdited(true); if (value !== undefined) setCustom(value); }} />
                       </>
                     )}
                     {memo && (
