@@ -4,7 +4,7 @@
 
 ## 1. 基点・既存証跡
 
-- 正式開発基点: `release/issue114-production-candidate` / `4a053901457eae1191bd2e5b2605169e135d74b7`（tree `d2f6aed8708b812f16e282deb5694f47e008b5df`）。PMが12/28 GitHub ref/tree取得で照合。mainは別系統のため混入させない。
+- 今回の正式開発基点（次回以降は最新の承認済み正式releaseのHEAD/treeを着手時に確認し、今回SHAに固定しない）: `release/issue114-production-candidate` / `4a053901457eae1191bd2e5b2605169e135d74b7`（tree `d2f6aed8708b812f16e282deb5694f47e008b5df`）。PMが12/28 GitHub ref/tree取得で照合。mainは別系統のため混入させない。
 - Phase1: [#117](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/issues/117) の未達・Ver3移行、[完了証跡](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/issues/117#issuecomment-7215690764)。Phase2: [PR155](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/155) D1、[PR159](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/159) A1、[PR161](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/161#issuecomment-7215843133) D2/D3、[PR163正式完了証跡](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/163#issuecomment-7867140692)。
 - [PR165最終統合](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/165#issuecomment-7881834130)、[配信証跡](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/165#issuecomment-7881465748)：12/20 Hosting限定配信済み、version ace0672f2ab35659。全体1441 PASS / 0 FAIL / 48 skip、標準保護237 PASS、隔離Firestore27 PASS、Functions補助10 PASSは過去PL報告値。skipはPASSに加算しない。今Phase3での再実行値ではない。
 - [04Unit進捗原本（読み取り）](https://docs.google.com/document/d/1-E2O_lLt-oL3CwW06s0qQ_bvJmTZOu2Cx4fmu96XF5I/edit)、[12/20 Owner報告](https://nexushqworld.slack.com/archives/C0CHYFK4L9G/p1797747828104849) と一致する既存状態を維持。Phase3の独立した正式完了チェックリストは確認範囲（release tree、関連Issue/PR、Slack、Unit原本）で発見できず、以下の判定ゲートをLead/本人の12/28承認済み指示に沿ってPMが具体化する。異なる既存承認条件が見つかれば上書きせずPMへ報告する。
@@ -56,3 +56,28 @@ Phase3それ自体は製品の挙動を変更しない。過去Phase2 iPhone A1�
 - PL報告: quota開始/終了・消費実績、候補SHA、参照確認とdiff、標準保護/Emulator件数・失敗/skip、独立レビューリンクと判定、残作業、正式統合可否。Phase3完了・Routine着手の判定はPMへ戻す。
 
 今回行わないこと: Routine修正（#130/#96）、製品コード変更、Production/DEV配信、実データ操作、main統合、Issue Close、新規機能、iOS Native化。
+
+## 6. Lead条件付き承認への対応（2026-12-28）
+
+### 証跡再利用とリスク別検証
+同一候補SHA・同等の依存lock、設定、環境、fixture、コマンド、期待値で、成功ログと対象テスト一覧を追跡できる場合に既存証跡を再利用する。全体試験に含まれる標準保護の同一ケースは重複実行せず、対象一覧・結果を照合して記録する。隔離Emulator等の全体試験に含まれない項目は別実行。変更後SHAでは影響範囲を再評価し、文書のみの差分で製品実体・条件が同一と確認できる場合に限り過去証跡を参照し、今回実行と区別する。今回Phase3の標準2コマンド再実行はLead指示どおり必須。独立レビューは証跡の妥当性、独自反例・境界・保護条件を中心にし、必要な独立試験を実施する。既存品質ゲートを弱めない。
+
+| 変更リスク | 検証範囲（既存TESTING.mdの必須条件を維持） |
+|---|---|
+| 文書のみ | 差分・参照・手順整合、製品実体不変 |
+| UI | focused/関連/全体、型・lint・diff・Web export、影響する操作の実機確認 |
+| Domain | focused FAIL→PASS、関連/全体、型・lint・diff、該当Web export、境界・履歴 |
+| 保存・同期・Routine | 上記＋標準保護・隔離Emulator、競合・再起動・失敗時保全 |
+| データ構造・移行 | 上記＋旧fixture、移行冪等性、互換・backup/復旧、原本保持 |
+| 本番配信 | 固定候補・環境・hash照合、独立レビュー、個別承認、事後確認・本人受入・正式統合 |
+
+### 生産性記録
+Issue/PRの既存報告に一行ずつ追記：開発/試験/レビュー実時間、Codex開始終了時の5時間/週間残量とリセット・共有消費の有無、本人作業時間、再利用した設計・試験・証跡と省略した重複作業。測れない値は未計測とし、共有枠差分を当該Issue消費と断定しない。#130/#96対応を初回測定対象とし、根拠のない削減率は設定しない。
+
+### Routine設計資産（Lead指定、後続工程で原文照合）
+- [#130](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/issues/130)：日付移動問題。
+- [PR131](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/131)：D1/D2承認済み論理設計を再利用。
+- [PR134](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/134)：D3同期/D4移行復旧の未承認設計。技術的ブロッカー未解消扱い。未解決点に集中し、承認済みとしない。
+- [#96](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/issues/96)：既存並べ替え契約。無条件再Open禁止。
+
+Phase3の正式統合・PM完了判定後にRoutine設計・実装へ進む。年内困難なら品質を落とさずLeadへ報告する。
