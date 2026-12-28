@@ -205,3 +205,37 @@ npm run test:data-protection:emulator
 - DEV/Productionのproject・site・config・出力bundleの設定を事前照合する。実DEV同期、Safari/PWA・Android実機、実データの移行/復元は隔離EmulatorのPASSで代替しない。個別に必要性・承認範囲・実施結果を記録する。
 - 参考（PR165、12/20、正式基点4a05390の過去証跡）：全体1441 PASS / 0 FAIL / 48 skip、標準保護237、隔離Firestore27、Functions補助10 PASS。固定件数を仕様にせず、増減・skip理由を説明すること。Phase3候補に対する実行は未確認でありPLの認定を待つ。
 - 報告は基点/候補SHA、コマンド、環境、PASS/FAIL/SKIPとexit code、未検証、証跡、独立レビュー対象SHAと判定を区別する。独立レビューで再現可能性・テストの期待値・保護境界を確認し、重大指摘を解消する。
+
+### Windows: Java21を保全したJava25 / Firebase CLI16の実行
+
+2026-12-28検証済み：Temurin JDK **25.0.5.1+2**（Windows x64 ZIP）、Firebase CLI **16.0.1**、Firestore Emulator **1.23.0**。Firestore27件・Functions補助10件PASS。Java21のままCLI16を起動するとJava25以上の要求で停止する。成功ログと候補SHAは[PR166追加検証](https://github.com/yshtysht8sh10-glitch/TaskMemoApp/pull/166)を参照する。
+
+- 導入前に`Get-Command java`、`java -version`、プロセス/ユーザー/システムのJAVA_HOME・PATHを記録する。既存Java25がなければ[Adoptium公式配布](https://adoptium.net/temurin/releases/?version=25&os=windows&arch=x64&package=jdk)のJDK ZIPを使用する。今回のZIPは`OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip`、SHA256 `849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b`、141295462 bytes。公式API `https://api.adoptium.net/v3/assets/latest/25/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse`の取得結果と、公式releaseのchecksumを照合してから`Expand-Archive`で別フォルダへ展開する。latestの返す版が変わった場合は今回のhashを流用せず、選択した版の公式checksumを検証・記録する。
+- 今回の展開先は`$HOME/.codex/tools/java25/jdk-25.0.5.1+2`。インストーラー、setx、レジストリ編集、恒久的なJAVA_HOME/PATH変更は不要。Java21を削除・上書きしない。
+- CLIは既存の承認済みキャッシュ内の実体を明示する。下記のcache IDは今回の環境固有。別環境では`firebase-tools/package.json`と隣接する`lib/bin/firebase.js`を確認してパスを置き換え、`--version`一致を必須とする。キャッシュがなければ停止し、勝手に最新版を取得しない。CLI/Emulatorの更新は別途実行条件を再評価する。
+
+リポジトリルートで、以下を専用PowerShellプロセス内で実行する（通常のnpm scriptと同じconfig/project/runnerを使う明示CLI版）。fixture・依存lock対応の準備と8180/9150等のポート競合確認を先に行い、他作業のプロセスを停止しない。
+
+```powershell
+$jdk25 = Join-Path $HOME '.codex/tools/java25/jdk-25.0.5.1+2'
+$cli16 = Join-Path $env:LOCALAPPDATA 'npm-cache/_npx/7750544ccf494d8b/node_modules/firebase-tools/lib/bin/firebase.js'
+$priorJavaHome = $env:JAVA_HOME
+$priorPath = $env:PATH
+$priorNotifier = $env:NO_UPDATE_NOTIFIER
+try {
+  if (!(Test-Path "$jdk25/bin/java.exe") -or !(Test-Path $cli16)) { throw 'Required verified runtime is missing' }
+  $env:JAVA_HOME = $jdk25
+  $env:PATH = "$jdk25/bin;$priorPath"
+  $env:NO_UPDATE_NOTIFIER = '1'
+  java -version
+  if ((node $cli16 --version).Trim() -ne '16.0.1') { throw 'Unexpected Firebase CLI version' }
+  node $cli16 emulators:exec --config firebase.production-rules.emulator.json --project demo-taskmemo-v2 --only firestore "node scripts/run-final-rc-emulator-tests.mjs"
+  if ($LASTEXITCODE -ne 0) { throw "Emulator tests failed: $LASTEXITCODE" }
+} finally {
+  $env:JAVA_HOME = $priorJavaHome
+  $env:PATH = $priorPath
+  $env:NO_UPDATE_NOTIFIER = $priorNotifier
+}
+```
+
+終了後は元の`Get-Command java`・Java21版・恒久設定の一致を確認する。runnerの固定demo projectと`127.0.0.1:8180`の二重guardは維持し、本番projectへ置換しない。通常の`npm run test:data-protection:emulator`はnpxの選択版に依存するため、今回の再現には上記の明示CLI版を用いる。標準保護237件など実体・条件不変の既存成功証跡を再利用し、CLI16での今回結果と過去CLI15の結果を区別する。
