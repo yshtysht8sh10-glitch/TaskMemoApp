@@ -186,3 +186,22 @@ Emulatorは demo-taskmemo-v2 のみ。実機PASSまでIssueをCloseしない。
 `TextWorkspace.spec.test.tsx`はReact DOM/jsdomで実コンポーネントをmountし、保存/破棄/確認/候補/コピー/エラーイベントを実行する。React Native primitive、theme、Clipboardはmock。OS keyboard/IME/viewport/clipboard permission、実Firebaseはmatrixの実機のみ行を確認する。jsdomとその型はdevDependenciesのみ。
 
 実行例: `npx vitest run --reporter=default --reporter=json --outputFile.json=artifacts/private/text-workspace-full.json` → `npx tsx scripts/text-workspace-traceability.ts --results artifacts/private/text-workspace-full.json`。
+
+## Phase3 標準データ保護試験（2026-12-28）
+
+[PHASE3_DEVELOPMENT_PLAYBOOK.md](PHASE3_DEVELOPMENT_PLAYBOOK.md) の開発・レビュー・受入の手順に従う。
+保存、同期、dataVer、Routine、履歴へ影響する変更では、既存のfocused/関連/全体試験に加えて、リポジトリルートから以下を実行する。
+Phase3での再利用性認定にも同じ既存コマンドを用いる（新しいrunnerを追加しない）。
+
+```powershell
+npm run test:data-protection
+npm run test:data-protection:emulator
+```
+
+- 前者はpackage.json定義の14ファイル。atomic CAS、dataVer/scope、救出、IndexedDB、application store、同期/revision、Routine実績、autosave、起動、backup、runnerの誤接続拒否を対象とする。
+- 後者は `firebase.production-rules.emulator.json` で実際のRulesを隔離Firestoreへロードする。固定demo project `demo-taskmemo-v2`、loopback `127.0.0.1:8180` のみ。runnerは両条件が一致しない場合に拒否する。実Firebaseへの接続・deployは行わない。Functions補助はrunner経由で別途集計する。
+- cleanなworktree、lockfile対応の依存と必要なローカルEmulator実行環境を準備する。環境依存で実行できなければ理由を記録し、guardやテストを変更して通さない。
+- `npm run verify` は型・lint・全体アプリテスト・Functions build/testを実行する。アプリ/Webへ影響する変更では従来どおり `git diff --check` と `npm run web:export`（環境照合・clear export・bundle検証）も実行する。この節は既存手動試験や承認手順を置き換えない。
+- DEV/Productionのproject・site・config・出力bundleの設定を事前照合する。実DEV同期、Safari/PWA・Android実機、実データの移行/復元は隔離EmulatorのPASSで代替しない。個別に必要性・承認範囲・実施結果を記録する。
+- 参考（PR165、12/20、正式基点4a05390の過去証跡）：全体1441 PASS / 0 FAIL / 48 skip、標準保護237、隔離Firestore27、Functions補助10 PASS。固定件数を仕様にせず、増減・skip理由を説明すること。Phase3候補に対する実行は未確認でありPLの認定を待つ。
+- 報告は基点/候補SHA、コマンド、環境、PASS/FAIL/SKIPとexit code、未検証、証跡、独立レビュー対象SHAと判定を区別する。独立レビューで再現可能性・テストの期待値・保護境界を確認し、重大指摘を解消する。
