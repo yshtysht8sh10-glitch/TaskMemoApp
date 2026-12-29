@@ -4,7 +4,7 @@ import { isRepeatRuleDate, isValidRepeatRule, routineCategoryForMemo } from './r
 import { assertRoutineOutcomesReadable } from './routineOutcomeMerge';
 
 type MigrationOptions = { now: Date; timeZone: 'Asia/Tokyo'; migrationId: string };
-export type RoutineTaskMigrationIssue = { routineId: string; originalDate?: string; code: string };
+export type RoutineTaskMigrationIssue = { routineId: string; originalDate?: string; code: string; preservedRank?: string };
 export type RoutineTaskMigrationMapping = { routineId: string; originalDate: string; taskId: string };
 type Occurrence = { result?: 'completed' | 'skipped' | 'missed'; changedAt?: Date; dueAt: Date | null };
 
@@ -137,7 +137,10 @@ export function migrateRoutineTasks(nodes: Node[], options: MigrationOptions) {
       if (!occurrences.has(key)) issue('override-without-occurrence', key);
     }
     for (const key of Object.keys(memo.routineDeadlineSortKeys ?? {})) {
-      if (!occurrences.has(key)) issue('rank-without-occurrence', key);
+      // A rank alone is not evidence that an occurrence exists. Preserve it in
+      // the migration report (and complete source archive), without creating a task.
+      if (!occurrences.has(key)) warnings.push({ routineId: memo.id, originalDate: key,
+        code: 'rank-without-occurrence', preservedRank: memo.routineDeadlineSortKeys![key] });
     }
     for (const [key, occurrence] of [...occurrences].sort(([a], [b]) => a.localeCompare(b))) {
       const id = `routine-task:${encodeURIComponent(options.migrationId)}:${encodeURIComponent(memo.id)}:${key}`;

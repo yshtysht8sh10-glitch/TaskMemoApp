@@ -10,6 +10,33 @@ const routine: MemoNode = { id: 'r', type: 'memo', parentId: 'root', title: 'sam
   status: 'active', completedAt: null, repeatRule: { frequency: 'day', interval: 1, startsOn: '2026-12-27' } };
 const options = { now, timeZone: 'Asia/Tokyo' as const, migrationId: 'migration-1' };
 
+it('archives unmatched legacy ranks without inventing occurrences or losing real occurrence ranks', () => {
+  const old: MemoNode = { ...routine, routineDeadlineSortKeys: {
+    '2026-11-17': 'a3', '2026-11-19': 'a4', '2026-12-29': 'a5',
+  } };
+  const source = [root, old], raw = JSON.stringify(source);
+  const result = migrateRoutineTasks(source, options);
+  expect(result.issues).toEqual([]);
+  expect(result.migrated).toBe(true);
+  expect(result.warnings).toEqual([
+    { routineId: 'r', originalDate: '2026-11-17', code: 'rank-without-occurrence', preservedRank: 'a3' },
+    { routineId: 'r', originalDate: '2026-11-19', code: 'rank-without-occurrence', preservedRank: 'a4' },
+  ]);
+  expect(result.mapping.some(row => row.originalDate.startsWith('2026-11'))).toBe(false);
+  expect((result.nodes.find(node => node.type === 'memo' && node.routineOriginalDate === '2026-12-29') as MemoNode).deadlineSortKey).toBe('a5');
+  expect(JSON.stringify(source)).toBe(raw);
+  expect(migrateRoutineTasks(source, options)).toEqual(result);
+});
+
+it('still rejects malformed unmatched ranks instead of treating corruption as archival data', () => {
+  const source = [root, { ...routine, routineDeadlineSortKeys: { '2026-11-17': '' } }];
+  const result = migrateRoutineTasks(source, options);
+  expect(result.issues).toContainEqual({ routineId: 'r', originalDate: '2026-11-17', code: 'invalid-rank' });
+  expect(result.nodes).toBe(source);
+  expect(result.migrated).toBe(false);
+  expect(result.mapping).toEqual([]);
+});
+
 it('migrates saved results and pending projections once, preserves input and ordinary nodes, and is idempotent', () => {
   const ordinary: MemoNode = { ...routine, id: 'ordinary', parentId: null };
   const old: MemoNode = { ...routine, routineHistory: { '2026-12-27': '2026-12-28T01:00:00Z' },
