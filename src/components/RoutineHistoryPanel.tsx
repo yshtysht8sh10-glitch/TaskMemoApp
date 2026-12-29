@@ -57,21 +57,23 @@ const HistoryRows = memoComponent(function HistoryRows({ days, id, onToggle, onS
   const { colors, resolved } = useAppTheme();
   return <>{days.map(day => { const result = routineResultAppearance(day.outcome, resolved, colors); return <View key={day.key} style={styles.row}>
       <View style={styles.summary}>
-        <RoutineResultIcon state={day.outcome} color={result.color} />
-        <Text style={[styles.label, { color: colors.text }]}>{day.key} <Text testID={`routine-result-label-${day.outcome}`} style={{ color: result.color }}>{result.label}</Text></Text>
+        {(day.duplicateCount ?? 0) > 1 ? <Text style={{ color: colors.text }}>{day.key} 重複候補{day.duplicateCount}件・一覧で確認</Text> : <>
+          <RoutineResultIcon state={day.outcome} color={result.color} />
+          <Text style={[styles.label, { color: colors.text }]}>{day.key} <Text testID={`routine-result-label-${day.outcome}`} style={{ color: result.color }}>{result.label}</Text></Text>
+        </>}
       </View>
-      {day.outcome !== 'skipped' && day.outcome !== 'missed' && <Pressable accessibilityRole="button"
+      {(day.duplicateCount ?? 0) < 2 && day.outcome !== 'skipped' && day.outcome !== 'missed' && <Pressable accessibilityRole="button"
         accessibilityLabel={`${day.key}の${day.completed ? '完了を取り消す' : '完了'}`}
         onPress={() => onToggle(id, day.date)} style={styles.button}>
         <Text style={{ color: colors.accent }}>{day.completed ? '完了を取り消す' : '完了'}</Text>
       </Pressable>}
-      {onSelect && <Pressable accessibilityRole="button" accessibilityLabel={`${day.key}の結果を選択`}
+      {(day.duplicateCount ?? 0) < 2 && onSelect && <Pressable accessibilityRole="button" accessibilityLabel={`${day.key}の結果を選択`}
         onPress={() => onSelect(day)} style={styles.button}><Text style={{ color: colors.accent }}>結果を選択</Text></Pressable>}
     </View>; })}</>;
 }, (before, after) => before.id === after.id && before.onToggle === after.onToggle && before.onSelect === after.onSelect &&
   (before.days === after.days || (before.days.length === after.days.length && before.days.every((day, index) => {
     const next = after.days[index];
-    return day.key === next.key && day.outcome === next.outcome && day.completed === next.completed && day.date.getTime() === next.date.getTime();
+    return day.key === next.key && day.outcome === next.outcome && day.completed === next.completed && day.duplicateCount === next.duplicateCount && day.date.getTime() === next.date.getTime();
   }))));
 
 const styles = StyleSheet.create({

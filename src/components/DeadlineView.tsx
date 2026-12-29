@@ -55,6 +55,7 @@ import { MemoTitleTap } from "../components/MemoTitleTap";
 import { QuickTitleEditor } from "../components/QuickTitleEditor";
 import { isMobileTitleEditor } from "../utils/memoTap";
 import { quickAddTitleNextStep } from "../utils/quickAddTitle";
+import { generatedRoutineGroups } from '../domain/generatedRoutineTasks';
 
 type DeadlineRow =
   | {
@@ -78,6 +79,7 @@ type Props = {
   onTextEdit?: (groups: ListTextGroup[]) => void;
   onTextView?: (groups: ListTextGroup[], now: Date) => void;
   nodes: Node[];
+  pendingNodeIds?: readonly string[];
   visibleGroupIds: ReadonlySet<DeadlineGroupKey>;
   todayGranularity: TodayGranularity;
   completingIds: ReadonlySet<string>;
@@ -188,6 +190,7 @@ export function DeadlineView({
   revealMemoId,
   onMemoRevealed,
   nodes,
+  pendingNodeIds,
   visibleGroupIds,
   todayGranularity,
   completingIds,
@@ -216,6 +219,11 @@ export function DeadlineView({
   const mobileTitleEditor = isMobileTitleEditor(Platform.OS, width, Platform.OS === "web" && typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches);
   const styles = createStyles(colors);
   const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [showAllDuplicates, setShowAllDuplicates] = useState(false);
+  const duplicateGroups = useMemo(() => generatedRoutineGroups(nodes), [nodes]);
+  const hiddenDuplicates = new Set(showAllDuplicates ? [] : duplicateGroups.filter(g => g.equivalent &&
+    !g.ids.some(id => pendingNodeIds?.includes(id))).flatMap(g => g.ids.slice(1)));
+  const listNodes = hiddenDuplicates.size ? nodes.filter(n => !hiddenDuplicates.has(n.id)) : nodes;
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => new Set<string>());
   const clearSelection = () => {
@@ -290,8 +298,8 @@ export function DeadlineView({
     }),
   );
   const sourceGroups = useMemo(
-    () => deadlineGroups(nodes, currentDate, visibleGroupIds, todayGranularity),
-    [currentDate, nodes, todayGranularity, visibleGroupIds],
+    () => deadlineGroups(listNodes, currentDate, visibleGroupIds, todayGranularity),
+    [currentDate, listNodes, todayGranularity, visibleGroupIds],
   );
   const groups = useMemo(
     () => deadlineDisplayGroups(sourceGroups, currentDate, todayGranularity),
@@ -689,9 +697,9 @@ export function DeadlineView({
                     </Pressable>
                   </View>
                 ) : (
-                  selectionMode ? <Text style={styles.title} numberOfLines={1}>{routineCategoryForMemo(nodes, item.memo) ? "🔁 " : "・"}{item.memo.title}</Text> :
+                  selectionMode ? <Text style={styles.title} numberOfLines={1}>{item.memo.routineId || routineCategoryForMemo(nodes, item.memo) ? "🔁 " : "・"}{item.memo.title}</Text> :
                   <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <Text style={styles.title}>{routineCategoryForMemo(nodes, item.memo) ? "🔁 " : "・"}</Text>
+                    <Text style={styles.title}>{item.memo.routineId || routineCategoryForMemo(nodes, item.memo) ? "🔁 " : "・"}</Text>
                     <MemoTitleTap onSingle={() => onOpenMemo(sourceMemo(item.memo))} onDouble={() => item.memo.routineOccurrenceKey ? onOpenMemo(sourceMemo(item.memo)) : mobileTitleEditor ? onQuickTitle(item.memo) : titleEdit.begin(item.memo.id, item.memo.title)} onLongPress={selectionMode ? () => {} : drag}>
                       <Text style={styles.title} numberOfLines={1}>{item.memo.title}</Text>
                     </MemoTitleTap>
@@ -719,6 +727,9 @@ export function DeadlineView({
     );
   const toolbar = (
     <View style={styles.toolbarArea}>
+      {duplicateGroups.length > 0 && <Pressable accessibilityRole="button" onPress={() => setShowAllDuplicates(value => !value)} style={styles.tool}>
+        <Text style={{ color: colors.text }}>Routineの重複候補 {duplicateGroups.length}組 · {showAllDuplicates ? '同値の候補をまとめる' : 'すべての候補を表示'}</Text>
+      </Pressable>}
       <View style={styles.toolbar}>
       {selectionMode ? (
         <>

@@ -4,7 +4,7 @@ import { routineCategoryForMemo } from "./routine";
 export const memoTypeOf = (memo: MemoNode): MemoType =>
   memo.memoType === "idea" ? "idea" : "task";
 export const isIdea = (memo: MemoNode) => memoTypeOf(memo) === "idea";
-export const isTask = (memo: MemoNode) => memoTypeOf(memo) === "task";
+export const isTask = (memo: MemoNode) => memo.nodeRole !== 'routineDefinition' && memoTypeOf(memo) === "task";
 
 export function convertMemoType(
   nodes: Node[],
@@ -21,6 +21,8 @@ export function convertMemoType(
   );
   if (!memo) throw new Error("変換するMemoが見つかりません。");
   if (memoTypeOf(memo) === memoType) return nodes;
+  if (memo.nodeRole === 'routineDefinition' || memo.routineId)
+    throw new Error('Routineの親・由来を保護するため直接Ideaへ変換できません。通常Taskとして複製してから変更してください。');
   if (memoType === "idea" && routineCategoryForMemo(nodes, memo))
     throw new Error("ルーティーン内のTaskはIdeaへ変換できません。");
   return nodes.map((node): Node => {

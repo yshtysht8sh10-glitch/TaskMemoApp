@@ -6,6 +6,7 @@ export function routineListTarget(nodes: Node[], memo: MemoNode, now: Date) {
   const memoId = memo.routineSourceId ?? memo.id;
   const source = nodes.find((n): n is MemoNode => n.id === memoId && n.type === 'memo' && !n.deletedAt && !n.purgedAt);
   if (!source) throw new Error('対象のMemoが見つかりません。');
+  if (source.routineId && source.routineOriginalDate) return { memoId: source.id, dateKey: source.routineOriginalDate };
   if (!routineCategoryForMemo(nodes, source)) {
     if (memo.routineOccurrenceKey || memo.routineSourceId) throw new Error('ルーティーンの所属が変わっています。');
     return { memoId, dateKey: null };

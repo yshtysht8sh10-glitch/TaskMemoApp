@@ -47,6 +47,39 @@ describe.runIf(enabled)("V2 Firestore Emulator", () => {
   });
   afterAll(async () => environment.cleanup());
 
+  it('Ver4 ordinary Routine children sync deadline/results; cached Ver3 writes are rejected', async () => {
+    await environment.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'users/owner/syncMetadataV2/compatibility'), { ...v2Gate, minimumSyncProtocol: 4 });
+    });
+    class AtomicMemory extends MemoryPersistence {
+      writeAtomic = async (expected: string | null, value: string) => { expect(this.committed).toBe(expected); this.committed = value; this.journal = null; };
+    }
+    const at = new Date('2026-12-29T00:00:00Z');
+    const child = { ...createNode([], 'memo', { parentId: null, title: 'generated', dueAt: at }, at, 'child')[0],
+      routineId: 'definition', routineOriginalDate: '2026-12-28' } as MemoNode;
+    const db = environment.authenticatedContext('owner').firestore() as unknown as Firestore;
+    const a = await TaskMemoV2ApplicationStore.open(new AtomicMemory(), [child], { deviceId: 'generated-a', dataVersion: 4, now: () => at });
+    const b = await TaskMemoV2ApplicationStore.open(new AtomicMemory(), [], { deviceId: 'generated-b', dataVersion: 4, bootstrapInitialNodes: false, now: () => at });
+    const ca = new TaskMemoV2SyncController(a, createFirebaseSyncAdapter(db, 'owner', 'test', { emulator: true }));
+    const cb = new TaskMemoV2SyncController(b, createFirebaseSyncAdapter(db, 'owner', 'test', { emulator: true }));
+    try {
+      await ca.start(); await ca.flush(); await cb.start();
+      await waitFor(() => b.nodes.some(n => n.id === 'child'));
+      await a.command('move', 'update', nodes => updateNode(nodes, 'child', { dueAt: new Date('2026-12-30T12:00:00Z') }, at));
+      await a.command('missed', 'complete', nodes => setRoutineResult(nodes, 'child', new Date(2026, 11, 28), 'missed', at));
+      await ca.flush();
+      await waitFor(() => (b.nodes.find(n => n.id === 'child') as MemoNode)?.routineResult === 'missed');
+      expect(b.nodes.find(n => n.id === 'child')).toMatchObject({ routineId: 'definition', routineOriginalDate: '2026-12-28', status: 'completed' });
+      const saved = (await getDoc(doc(db, 'users/owner/nodesV2/child'))).data()!;
+      await assertFails(setDoc(doc(db, 'users/owner/nodesV2/child'), { ...saved, dataVersion: 3 }));
+      expect((await getDoc(doc(db, 'users/owner/nodesV2/child'))).data()).toEqual(saved);
+      await a.command('cancel', 'uncomplete', nodes => clearRoutineResult(nodes, 'child', new Date(2026, 11, 28), at));
+      await ca.flush();
+      await waitFor(() => (b.nodes.find(n => n.id === 'child') as MemoNode)?.status === 'active');
+      expect((b.nodes.find(n => n.id === 'child') as MemoNode).routineResult).toBeUndefined();
+    } finally { ca.stop(); cb.stop(); }
+  }, 20000);
+
   it('Ver3 saves, syncs and cancels missed; old writer cannot replace the record or create a receipt', async () => {
     await environment.withSecurityRulesDisabled(async context => {
       await setDoc(doc(context.firestore(), 'users/owner/syncMetadataV2/compatibility'), { ...v2Gate, minimumSyncProtocol: 3 });

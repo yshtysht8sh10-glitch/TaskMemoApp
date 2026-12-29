@@ -102,7 +102,7 @@ export type RecoveryConvergenceResult = {
 };
 
 export interface SyncAdapter {
-  readonly dataVersion?: 2 | 3;
+  readonly dataVersion?: 2 | 3 | 4;
   readonly dataVersionValid?: boolean;
   connect(): Promise<void>;
   /** Server-backed exclusive lease. The callback must not start repair writes without it. */

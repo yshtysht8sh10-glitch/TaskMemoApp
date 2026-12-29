@@ -12,16 +12,18 @@ service cloud.firestore {
           && gate.v1WritesAllowed == true && gate.v2Enabled == false)
         || (protocol == 2 && gate.minimumSyncProtocol == 2
           && gate.v1WritesAllowed == false && gate.v2Enabled == true)
-        || (protocol == 3 && gate.minimumSyncProtocol == 3 && gate.v1WritesAllowed == false && gate.v2Enabled == true));
+        || (protocol == 3 && gate.minimumSyncProtocol == 3 && gate.v1WritesAllowed == false && gate.v2Enabled == true)
+        || (protocol == 4 && gate.minimumSyncProtocol == 4 && gate.v1WritesAllowed == false && gate.v2Enabled == true));
     }
 
     function protocolWritable(userId, protocol) {
       let global = get(/databases/$(database)/documents/syncControl/current).data;
       return global.schemaVersion == 1 && global.writesEnabled == true && protocolSelected(userId, protocol);
     }
-    function currentRead(userId) { return protocolSelected(userId, 2) || protocolSelected(userId, 3); }
+    function currentRead(userId) { return protocolSelected(userId, 2) || protocolSelected(userId, 3) || protocolSelected(userId, 4); }
     function currentWrite(userId) { return (protocolWritable(userId, 2) && (!request.resource.data.keys().hasAny(['dataVersion']) || request.resource.data.dataVersion == 2)) ||
-      (protocolWritable(userId, 3) && request.resource.data.dataVersion == 3); }
+      (protocolWritable(userId, 3) && request.resource.data.dataVersion == 3) ||
+      (protocolWritable(userId, 4) && request.resource.data.dataVersion == 4); }
     function repairLockPath(userId) {
       return /databases/$(database)/documents/users/$(userId)/syncMetadataV2/repairLock;
     }

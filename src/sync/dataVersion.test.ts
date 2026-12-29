@@ -10,7 +10,7 @@ import { validateCompatibilityGate } from './compatibilityGate';
 import { serializeNodeBackup, parseNodeBackup } from '../services/nodeBackup';
 it('allows only known server data versions', () => {
   expect(validateCompatibilityGate({ schemaVersion: 1, minimumSyncProtocol: 3, v1WritesAllowed: false, v2Enabled: true }).minimumSyncProtocol).toBe(3);
-  expect(() => validateCompatibilityGate({ schemaVersion: 1, minimumSyncProtocol: 4, v1WritesAllowed: false, v2Enabled: true })).toThrow();
+  expect(() => validateCompatibilityGate({ schemaVersion: 1, minimumSyncProtocol: 5, v1WritesAllowed: false, v2Enabled: true })).toThrow();
 });
 it('copies a verified quiescent snapshot once into a separate scope and forbids downgrade', async () => {
   const factory = new IDBFactory(), source = await IndexedDbTaskMemoApplicationJournal.open('test/u', factory);

@@ -1,6 +1,7 @@
 import { FormTextInput } from '../components/FormTextInput';
 import { routineResultLabel } from '../components/RoutineResultActions';
 import { setRoutineResult } from '../domain/routine';
+import { hasLegacyRoutineDefinitions } from '../domain/routineTaskFormat';
 import type { RoutineOutcome } from '../models/node';
 import { RoutineHistoryPanel } from '../components/RoutineHistoryPanel';
 import { CompletedRoutines, RoutineCompletionButton } from '../components/RoutineCompletion';
@@ -569,7 +570,7 @@ export default function HomeScreen() {
         reminders,
         theme: mode,
         features: { ideasEnabled },
-      }, sync.legacyPinnedNoteCandidates);
+      }, sync.legacyPinnedNoteCandidates, sync.dataVersion === 4 ? 4 : 3);
     } catch (error) {
       appAlert(
         "書き出しエラー",
@@ -583,6 +584,8 @@ export default function HomeScreen() {
     try {
       const imported = await pickAndParseNodeBackup();
       if (!imported) return;
+      if (sync.dataVersion === 4 && hasLegacyRoutineDefinitions(imported.nodes))
+        throw new Error('旧Routineを含むバックアップです。原本を保持して一括変換してから読み込んでください。');
       if (imported.legacyPinnedNoteCandidates.length && sync.protocol !== 2)
         throw new Error("常設メモの回復候補を保持するにはV2同期環境で読み込んでください。");
       appAlert(
@@ -845,6 +848,7 @@ export default function HomeScreen() {
           />
         ) : view === "deadline" ? (
           <DeadlineView
+            pendingNodeIds={sync.pendingNodeIds}
             onTextEdit={(groups) => openTextEdit('list', groups)}
             onTextView={(groups, now) => setTextView(listTextSnapshot(nodes, groups, now))}
             revealMemoId={revealMemoId}

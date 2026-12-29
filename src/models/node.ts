@@ -62,6 +62,13 @@ export type RepeatRule = {
 
 export type MemoNode = BaseNode & {
   type: "memo";
+  /** Ver4: a template, not a daily task. Its children use ordinary MemoNode IDs. */
+  nodeRole?: 'routineDefinition';
+  routineGeneration?: { fromDate: string; timeZone: 'Asia/Tokyo'; folderId: string | null };
+  /** Immutable provenance, separate from the folder parentId and mutable dueAt. */
+  routineId?: string;
+  routineOriginalDate?: string;
+  routineResult?: 'completed' | 'skipped' | 'missed';
   /** Missing on legacy data; absence is interpreted as `task`. */
   memoType?: MemoType;
   /** Manual ordering used by the deadline list, independent of tree order. */

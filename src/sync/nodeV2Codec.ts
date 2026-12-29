@@ -2,6 +2,7 @@ import type { Node } from "../models/node";
 import type { SyncNodeValue } from "./types";
 import { validRoutineLifecycle } from '../domain/routineLifecycleRegister';
 import { assertRoutineOutcomesReadable } from '../domain/routineOutcomeMerge';
+import { assertRoutineTaskFields } from '../domain/routineTaskFormat';
 
 const DATE_FIELDS = ["createdAt", "updatedAt", "deletedAt", "purgedAt", "dueAt", "completedAt"] as const;
 
@@ -24,6 +25,7 @@ export function nodeToV2Value(node: Node): SyncNodeValue {
 }
 
 export function nodeFromV2Value(source: SyncNodeValue): Node {
+  assertRoutineTaskFields(source);
   assertRoutineOutcomesReadable(source.routineOutcomes);
   if (source.routineLifecycle !== undefined && !validRoutineLifecycle(source.routineLifecycle)) throw Error('Routine完了期間が不正です。原本を保持して停止します。');
   const value: Record<string, unknown> = { ...source };

@@ -1,5 +1,7 @@
 import { findRoutineRoot, newRoutineRoot, isRoutineRoot, assertRoutineRootTransition } from '../domain/routineRoot';
 import { dataVersion, type DataVersion } from './dataVersion';
+import { generateRoutineTasks, prepareRoutineDefinitions } from '../domain/generatedRoutineTasks';
+import { assertRoutineTaskFields, hasRoutineTaskFields, hasLegacyRoutineDefinitions } from '../domain/routineTaskFormat';
 import type { NodeHistory } from "../domain/nodeHistory";
 import { recordSyncActivity } from "./selfRepairDiagnostics";
 import { recordSortKeyPass } from "./sortKeyDiagnostics";
@@ -78,11 +80,16 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const PINNED_NOTE_HISTORY_COALESCE_MS = 1_000;
 
 /** Inspect all retained result evidence, including History and unreceived operations. */
-function validateResultEvidence(value: unknown): void {
+function validateResultEvidence(value: unknown, version?: DataVersion): void {
   if (!value || typeof value !== 'object') return;
+  const node = value as Record<string, unknown>;
+  if (node.type === 'memo' || node.type === 'category') {
+    assertRoutineTaskFields(node);
+    if (version !== 4 && hasRoutineTaskFields(node)) throw new Error('保存データVerとRoutine形式が一致しません。');
+  }
   for (const [key, child] of Object.entries(value)) {
     if (key === 'routineOutcomes') assertRoutineOutcomesReadable(child);
-    else validateResultEvidence(child);
+    else validateResultEvidence(child, version);
   }
 }
 
@@ -118,7 +125,9 @@ export class TaskMemoV2ApplicationStore {
       const parsed = JSON.parse(raw);
       if (parsed?.version !== 2) throw new Error('未知の保存形式です。原本を保持して停止しました。');
       if (dataVersion(parsed.dataVersion) !== (options.dataVersion ?? 2)) throw new Error('保存データVerが一致しません。原本を保持しました。');
-      validateResultEvidence(parsed);
+      validateResultEvidence(parsed, dataVersion(parsed.dataVersion));
+      if (parsed.dataVersion === 4 && hasLegacyRoutineDefinitions(Object.values(parsed.domain).map(record => nodeFromV2Value((record as VersionedNode).value))))
+        throw new Error('旧Routineの一括変換が完了していません。原本を保持しました。');
     }
     for (const node of initialNodes) assertRoutineOutcomesReadable((node as MemoNode).routineOutcomes);
     if (journal) { await persistence.writeCommitted(journal); await persistence.clearJournal(); }
@@ -185,7 +194,7 @@ export class TaskMemoV2ApplicationStore {
     return this.isolatedRoutineResults || (!this.routineResultsEnabled && (Object.values(this.envelope.domain).some(record => containsMissedResult(record.value)) ||
       this.envelope.sync.outbox.some(op => containsMissedResult(op.payload.node))));
   }
-  get routineResultsEnabled() { return this.envelope.dataVersion === 3; }
+  get routineResultsEnabled() { return this.envelope.dataVersion === 3 || this.envelope.dataVersion === 4; }
   get dataVersion() { return dataVersion(this.envelope.dataVersion); }
   get outbox() { return [...this.envelope.sync.outbox]; }
   get pendingCount() { return this.envelope.sync.outbox.length + (this.envelope.profile.pinnedNote.dirtySince ? 1 : 0); }
@@ -416,8 +425,23 @@ export class TaskMemoV2ApplicationStore {
 
   private async commandSerialized(label: string, type: SyncOperationType, transform: (nodes: Node[]) => Node[], options: { recordHistory?: boolean }) {
     if (this.pendingOwnership) throw new Error('取り込みの完了/復旧を待ってください。');
+    if (this.dataVersion === 4) {
+      const generated = generateRoutineTasks(this.nodes, this.now());
+      if (!same(encodeNodes(this.nodes), encodeNodes(generated)))
+        await this.applyCommand('create', generated, 'Routineの子Taskを生成', false, this.now());
+    }
     const before = this.nodes;
-    const after = transform(before);
+    const transformed = transform(before);
+    if (this.dataVersion === 4 && type === 'import' && hasLegacyRoutineDefinitions(transformed))
+      throw new Error('旧Routineバックアップは先に一括変換してください。原本を保持しました。');
+    const after = this.dataVersion === 4 ? prepareRoutineDefinitions(before, transformed, this.now()) : transformed;
+    if (this.dataVersion !== 4 && after.some(n => n.type === 'memo' && (n.nodeRole || n.routineId || n.routineOriginalDate || n.routineGeneration || n.routineResult)))
+      throw new Error('新Routine形式はデータVer4でのみ保存できます。元データを保持しました。');
+    for (const old of before) if (old.type === 'memo' && old.routineId) {
+      const next = after.find(n => n.id === old.id);
+      if (next?.type === 'memo' && (next.routineId !== old.routineId || next.routineOriginalDate !== old.routineOriginalDate))
+        throw new Error('Routine由来Taskの親と元発生日は変更できません。');
+    }
     if (same(encodeNodes(before), encodeNodes(after))) return [];
     assertSafeNodeTransition(before, after, type);
     assertRoutineRootTransition(before, after);
@@ -911,7 +935,9 @@ export class TaskMemoV2ApplicationStore {
     atomic = atomic || Boolean(this.persistence.writeAtomic) || next.ownership?.kind === 'local' || Boolean(next.ownershipTransaction || next.ownershipRecoverySeed);
     const previousIds = new Set(this.envelope.sync.outbox.map(operation => operation.opId));
     const generated = next.sync.outbox.filter(operation => !previousIds.has(operation.opId));
-    validateResultEvidence(next);
+    validateResultEvidence(next, this.dataVersion);
+    if (this.dataVersion === 4 && hasLegacyRoutineDefinitions(Object.values(next.domain).map(record => nodeFromV2Value(record.value))))
+      throw new Error('旧Routineの一括変換が完了していません。原本を保持しました。');
     const resultWrite = generated.some(op => containsMissedResult(op.payload.node) ||
       containsMissedResult(this.envelope.domain[op.targetNodeId]?.value));
     if (resultWrite && !this.isolatedRoutineResults && !this.routineResultsEnabled) throw new Error('未達の製品書込みは閉鎖中です。');

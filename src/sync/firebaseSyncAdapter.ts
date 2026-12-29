@@ -110,7 +110,7 @@ export function createFirebaseSyncAdapter(
     }
     connectedVersion ??= 2; // Existing direct V2 repair callers still validate the live transaction gate.
   };
-  const metadata = () => connectedVersion === 3 ? { dataVersion: 3 } : {};
+  const metadata = () => connectedVersion && connectedVersion >= 3 ? { dataVersion: connectedVersion } : {};
   const checkRecordVersion = (value: Record<string, unknown> | undefined) => {
     if (versionInvalid) throw new Error('データVerが変更されたため受信を停止しました。');
     try { if (value && dataVersion(value.dataVersion) > (connectedVersion ?? 2)) throw new Error('受信データVerが一致しません。'); }

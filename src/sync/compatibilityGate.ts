@@ -1,4 +1,4 @@
-export const TASKMEMO_SYNC_PROTOCOL = 3;
+export const TASKMEMO_SYNC_PROTOCOL = 4;
 
 export type CompatibilityGate = {
   schemaVersion: 1;

@@ -45,7 +45,7 @@ export function routineCategoryForParent(
 }
 
 export const routineCategoryForMemo = (nodes: Node[], memo: MemoNode) =>
-  memo.memoType === "idea"
+  memo.memoType === "idea" || !!memo.routineId
     ? null
     : routineCategoryForParent(nodes, memo.parentId);
 export const isRoutineCompletedOn = (memo: MemoNode, date = new Date()) =>
@@ -73,6 +73,15 @@ export const isFinalRoutineOutcome = (state: RoutineOutcome['state']) =>
 export function setRoutineResult(nodes: Node[], memoId: string, date: Date, state: RoutineOutcome['state'], now = new Date()) {
   const memo = nodes.find((n): n is MemoNode => n.id === memoId && n.type === 'memo');
   const key = localDateKey(date);
+  if (memo?.nodeRole === 'routineDefinition' || memo?.routineId) {
+    const matches = memo.routineId ? [memo] : nodes.filter((n): n is MemoNode => n.type === 'memo' && n.routineId === memo.id &&
+      n.routineOriginalDate === key && !n.deletedAt && !n.purgedAt);
+    if (matches.length !== 1 || matches[0].deletedAt || matches[0].purgedAt) throw Error('対象回が重複または変更されています。子Taskを確認してください。');
+    const child = matches[0];
+    if (key !== child.routineOriginalDate) throw Error('元の発生日が一致しません。');
+    return nodes.map(n => n.id !== child.id ? n : { ...child, status: state === 'pending' ? 'active' as const : 'completed' as const,
+      routineResult: state === 'pending' ? undefined : state, completedAt: state === 'pending' ? null : now, updatedAt: now });
+  }
   if (!memo || memo.deletedAt || memo.purgedAt || !routineCategoryForMemo(nodes, memo) || !parseLocalDateKey(key) || key > localDateKey(now))
     throw new Error('対象日のルーティーンが見つかりません。');
   assertRoutineOutcomesReadable(memo.routineOutcomes);
@@ -160,6 +169,7 @@ export function routineOccurrenceDueAt(
   now = new Date(),
 ) {
   if (
+    memo.nodeRole === 'routineDefinition' ||
     memo.deletedAt !== null || !!memo.purgedAt ||
     !routineCategoryForMemo(nodes, memo) ||
     !isValidRepeatRule(memo.repeatRule)
@@ -193,7 +203,7 @@ export const isRoutineDueOn = (
 };
 
 export function missedRoutineOccurrences(nodes: Node[], memo: MemoNode, now = new Date()): MemoNode[] {
-  if (memo.deletedAt !== null || memo.purgedAt || memo.routineOccurrenceKey || !routineCategoryForMemo(nodes, memo) || !isValidRepeatRule(memo.repeatRule)) return [];
+  if (memo.nodeRole === 'routineDefinition' || memo.deletedAt !== null || memo.purgedAt || memo.routineOccurrenceKey || !routineCategoryForMemo(nodes, memo) || !isValidRepeatRule(memo.repeatRule)) return [];
   const retainedKeys = memo.routineLifecycle?.periods.flatMap(p => Object.keys(p.retained)) ?? [];
   const first = [memo.repeatRule.startsOn, ...retainedKeys].sort()[0];
   const start = parseLocalDateKey(first)!;
@@ -226,6 +236,10 @@ export function toggleRoutineCompletion(
   now = date,
 ) {
   const memo = nodes.find((n): n is MemoNode => n.id === memoId && n.type === 'memo');
+  if (memo?.nodeRole === 'routineDefinition') {
+    const child = nodes.find((n): n is MemoNode => n.type === 'memo' && n.routineId === memo.id && n.routineOriginalDate === localDateKey(date) && !n.deletedAt && !n.purgedAt);
+    return setRoutineResult(nodes, memoId, date, child?.status === 'completed' && (child.routineResult ?? 'completed') === 'completed' ? 'pending' : 'completed', now);
+  }
   if (!memo || !routineCategoryForMemo(nodes, memo)) return nodes;
   // Legacy routines without rules can still cancel an existing completion.
   const completed = isRoutineCompletedOn(memo, date);
@@ -259,7 +273,7 @@ export function recordedRoutineResults(memo: MemoNode) {
   return results.sort((a, b) => b.key.localeCompare(a.key));
 }
 
-export type RoutineHistoryDay = { key: string; date: Date; completed: boolean; outcome: RoutineOutcome['state'] };
+export type RoutineHistoryDay = { key: string; date: Date; completed: boolean; outcome: RoutineOutcome['state']; duplicateCount?: number };
 
 export function routineHistoryDays(
   memo: MemoNode,

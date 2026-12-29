@@ -1,6 +1,7 @@
 import { versionedScope } from '../sync/dataVersion';
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
+import { generateRoutineTasks, isGeneratedRoutineDefinition } from '../domain/generatedRoutineTasks';
 import { createUserWithEmailAndPassword, onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
 
 import type { Node } from "../models/node";
@@ -231,7 +232,7 @@ function useFirebaseV2Sync(history: NodeHistory, ready: boolean, onHistory: (his
         await adapter.connect();
         if (currentGeneration !== generation) return;
         const version = adapter.dataVersion ?? 2;
-        if (version === 3 && Platform.OS !== 'web') throw new Error('Ver3のNative切替は未検証です。原本を保持して停止しました。');
+        if (version >= 3 && Platform.OS !== 'web') throw new Error('新版のNative切替は未検証です。原本を保持して停止しました。');
         const scope = `${db.app.options.projectId}/${nextUser.uid}`;
         const version3Baseline = version === 3 ? await adapter.readRecoverySnapshot!() : null;
         if (currentGeneration !== generation) return;
@@ -239,7 +240,8 @@ function useFirebaseV2Sync(history: NodeHistory, ready: boolean, onHistory: (his
         const legacyJournal = guardedRecovery ? await new TaskMemoV2ApplicationJournal(scope).loadJournal() : null;
         if (guardedRecovery) recordRecoveryObservation({ recoveryPhase: "indexeddb-open-start" });
         const persistence = Platform.OS === "web"
-          ? version === 3 ? await IndexedDbTaskMemoApplicationJournal.openVersion3(scope, version3Baseline!)
+          ? version === 4 ? await IndexedDbTaskMemoApplicationJournal.openVersion4(scope)
+            : version === 3 ? await IndexedDbTaskMemoApplicationJournal.openVersion3(scope, version3Baseline!)
             : await IndexedDbTaskMemoApplicationJournal.open(scope, undefined, { allowLegacyCopy: !legacyJournal })
           : new TaskMemoV2ApplicationJournal(scope, accountWriterRef.current?.token);
         if (version === 2 && persistence instanceof IndexedDbTaskMemoApplicationJournal) await persistence.assertNoVersion3Sibling();
@@ -401,6 +403,23 @@ function useFirebaseV2Sync(history: NodeHistory, ready: boolean, onHistory: (his
   const startup = startupPresentation({ preferencesReady: ready, authReady, applicationState,
     versionBlocked: controllerRef.current?.versionBlocked,
     account: !!user, snapshotSource, status, elapsed: startupElapsed, cacheEditing });
+  const routineDefinitionRevision = JSON.stringify(history.nodes.filter(isGeneratedRoutineDefinition)
+    .map(n => [n.id, n.updatedAt.toISOString(), n.deletedAt?.toISOString(), n.purgedAt?.toISOString()]));
+  useEffect(() => {
+    const controller = controllerRef.current, store = storeRef.current;
+    if (!startup.editable || !controller || !store || store.dataVersion !== 4) return;
+    let active = true;
+    const generate = () => {
+      if (!active || controller !== controllerRef.current || !startupEditableRef.current) return;
+      void controller.command('Routineの子Taskを生成', 'create', nodes => generateRoutineTasks(nodes, new Date()), { recordHistory: false })
+        .then(() => { if (active) publish(); })
+        .catch(reason => { if (active) { setError(message(reason)); publish(); } });
+    };
+    generate();
+    const timer = setInterval(generate, 60000);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') generate(); });
+    return () => { active = false; clearInterval(timer); subscription.remove(); };
+  }, [startup.editable, routineDefinitionRevision, user?.uid, publish]);
   const run = (action: (controller: TaskMemoV2SyncController) => Promise<unknown>) => {
     if (!startupEditableRef.current) { setError('読み込み・クラウド確認中は編集できません。'); return true; }
     if (repairRunningRef.current) { recordSyncActivity("blockedCommand"); recordNormalOperationGenerationBlockedByRepair(); return true; }
@@ -585,6 +604,7 @@ function useFirebaseV2Sync(history: NodeHistory, ready: boolean, onHistory: (his
     } : undefined,
     configured, environment: firebase.environment, configurationError: firebase.error, authReady, user, status, error, signIn, signUp, legacyPinnedNoteCandidates,
     dataVersion: storeRef.current?.dataVersion ?? null,
+    pendingNodeIds: storeRef.current?.outbox.filter(op => !op.targetType || op.targetType === 'node').map(op => op.targetNodeId) ?? [],
     routineResultsEnabled: storeRef.current?.routineResultsEnabled === true && startup.editable,
     applicationState, startup, useCachedData: () => { cacheEditingRef.current = true; setCacheEditing(true); publish(); }, activeScope: activeScopeRef.current, ownershipReview, ownershipPendingCount, ownershipRecovery,
     reviewOwnership, commitOwnership, skipOwnership, closeOwnershipReview, retrySync,

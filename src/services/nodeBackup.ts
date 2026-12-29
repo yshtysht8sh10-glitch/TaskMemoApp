@@ -1,5 +1,6 @@
 import type { DuePreset, MemoStatus, Node } from "@/models/node";
 import { dataVersion } from '../sync/dataVersion';
+import { assertRoutineTaskFields, hasRoutineTaskFields } from '../domain/routineTaskFormat';
 import { isValidSortKey } from '../domain/sortKeys';
 import { validRoutineLifecycle } from '../domain/routineLifecycleRegister';
 import { validRoutineOutcome, assertRoutineOutcomesReadable } from '../domain/routineOutcomeMerge';
@@ -36,7 +37,7 @@ const PINNED_NOTE_HEIGHT_MIN = 72;
 const PINNED_NOTE_HEIGHT_MAX = 280;
 
 export type NodeBackup = {
-  schemaVersion: 1 | 2 | 3 | 4 | 5;
+  schemaVersion: 1 | 2 | 3 | 4 | 5 | 6;
   exportedAt: string;
   nodes?: Node[];
   pinnedNote?: { body: string; updatedAt: string };
@@ -56,10 +57,10 @@ const validDateString = (value: unknown, nullable = false) =>
   (nullable && value === null) ||
   (typeof value === "string" && !Number.isNaN(Date.parse(value)));
 
-export function serializeNodeBackup(nodes: Node[], exportedAt = new Date()) {
+export function serializeNodeBackup(nodes: Node[], exportedAt = new Date(), version: 3 | 4 = nodes.some(n => hasRoutineTaskFields(n as unknown as Record<string, unknown>)) ? 4 : 3) {
   return JSON.stringify(
     {
-      schemaVersion: 5, dataVersion: 3,
+      schemaVersion: version === 4 ? 6 : 5, dataVersion: version,
       exportedAt: exportedAt.toISOString(),
       nodes,
     },
@@ -68,8 +69,8 @@ export function serializeNodeBackup(nodes: Node[], exportedAt = new Date()) {
   );
 }
 
-export function serializeTaskMemoBackup(nodes: Node[], pinnedNote: { body: string; updatedAt: Date }, settings: TaskMemoBackupSettings, exportedAt = new Date(), legacyPinnedNoteCandidates: LegacyPinnedNoteCandidate[] = []) {
-  return JSON.stringify({ schemaVersion: BACKUP_SCHEMA_VERSION, dataVersion: 3, exportedAt: exportedAt.toISOString(), content: { nodes, pinnedNote, legacyPinnedNoteCandidates }, settings }, null, 2);
+export function serializeTaskMemoBackup(nodes: Node[], pinnedNote: { body: string; updatedAt: Date }, settings: TaskMemoBackupSettings, exportedAt = new Date(), legacyPinnedNoteCandidates: LegacyPinnedNoteCandidate[] = [], version: 3 | 4 = nodes.some(n => hasRoutineTaskFields(n as unknown as Record<string, unknown>)) ? 4 : 3) {
+  return JSON.stringify({ schemaVersion: version === 4 ? 6 : BACKUP_SCHEMA_VERSION, dataVersion: version, exportedAt: exportedAt.toISOString(), content: { nodes, pinnedNote, legacyPinnedNoteCandidates }, settings }, null, 2);
 }
 
 export function parseNodeBackup(raw: string): Node[] {
@@ -83,16 +84,21 @@ export function parseTaskMemoBackup(raw: string): TaskMemoBackupData {
   } catch {
     throw new Error("JSON形式が正しくありません。");
   }
-  if (!isObject(backup) || ![1, 2, 3, 4, BACKUP_SCHEMA_VERSION].includes(backup.schemaVersion as number))
+  if (!isObject(backup) || ![1, 2, 3, 4, BACKUP_SCHEMA_VERSION, 6].includes(backup.schemaVersion as number))
     throw new Error("対応していないバックアップ形式です。");
   dataVersion(backup.dataVersion);
   if (backup.schemaVersion === 5 && backup.dataVersion !== 3) throw new Error('バックアップのデータVerが一致しません。');
-  const content = [3, 4, 5].includes(backup.schemaVersion as number) && isObject(backup.content) ? backup.content : backup;
+  if (backup.schemaVersion === 6 && backup.dataVersion !== 4) throw new Error('バックアップのデータVerが一致しません。');
+  const content = [3, 4, 5, 6].includes(backup.schemaVersion as number) && isObject(backup.content) ? backup.content : backup;
   if (!validDateString(backup.exportedAt) || !Array.isArray(content.nodes))
     throw new Error("バックアップの基本情報が不正です。");
 
   const ids = new Set<string>();
   const records = content.nodes.map((value, index) => {
+    if (isObject(value)) {
+      assertRoutineTaskFields(value);
+      if (hasRoutineTaskFields(value) && backup.dataVersion !== 4) throw new Error('新RoutineのバックアップVerが一致しません。');
+    }
     if (!isObject(value)) throw new Error(`${index + 1}件目のNodeが不正です。`);
     if (typeof value.id !== "string" || !value.id || ids.has(value.id))
       throw new Error("Node IDが空または重複しています。");
@@ -178,14 +184,14 @@ export function parseTaskMemoBackup(raw: string): TaskMemoBackupData {
     return restored as Node;
   });
   let pinnedNote: TaskMemoBackupData["pinnedNote"] = null;
-  if ([2, 3, 4].includes(backup.schemaVersion as number) || (backup.schemaVersion === 5 && backup.content !== undefined)) {
+  if ([2, 3, 4].includes(backup.schemaVersion as number) || ([5, 6].includes(backup.schemaVersion as number) && backup.content !== undefined)) {
     if (!isObject(content.pinnedNote) || typeof content.pinnedNote.body !== "string" || !validDateString(content.pinnedNote.updatedAt))
       throw new Error("常設メモのデータが不正です。");
     pinnedNote = { body: content.pinnedNote.body, updatedAt: new Date(content.pinnedNote.updatedAt as string) };
   }
-  const settings = [3, 4].includes(backup.schemaVersion as number) || (backup.schemaVersion === 5 && backup.content !== undefined) ? parseSettings(backup.settings) : null;
+  const settings = [3, 4].includes(backup.schemaVersion as number) || ([5, 6].includes(backup.schemaVersion as number) && backup.content !== undefined) ? parseSettings(backup.settings) : null;
   let legacyPinnedNoteCandidates: LegacyPinnedNoteCandidate[] = [];
-  if (backup.schemaVersion === 4 || (backup.schemaVersion === 5 && backup.content !== undefined)) {
+  if (backup.schemaVersion === 4 || ([5, 6].includes(backup.schemaVersion as number) && backup.content !== undefined)) {
     if (!Array.isArray(content.legacyPinnedNoteCandidates)) throw new Error("常設メモの回復候補が不正です。");
     legacyPinnedNoteCandidates = content.legacyPinnedNoteCandidates.map((candidate) => {
       if (!isObject(candidate) || typeof candidate.body !== "string" || !validDateString(candidate.updatedAt)) throw new Error("常設メモの回復候補が不正です。");

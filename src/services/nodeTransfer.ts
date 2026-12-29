@@ -14,12 +14,12 @@ export async function exportMigrationSourceToFile(raw: string) {
   await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'V1移行原本を退避する' });
 }
 
-export async function exportNodesToFile(nodes: Node[], pinnedNote: PinnedNote, settings: TaskMemoBackupSettings, legacyPinnedNoteCandidates: LegacyPinnedNoteCandidate[] = []) {
+export async function exportNodesToFile(nodes: Node[], pinnedNote: PinnedNote, settings: TaskMemoBackupSettings, legacyPinnedNoteCandidates: LegacyPinnedNoteCandidate[] = [], version?: 3 | 4) {
   if (!(await Sharing.isAvailableAsync())) throw new Error('この端末ではファイル共有を利用できません。');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const file = new File(Paths.cache, `taskmemo-backup-${stamp}.json`);
   file.create();
-  file.write(serializeTaskMemoBackup(nodes, pinnedNote, settings, new Date(), legacyPinnedNoteCandidates));
+  file.write(serializeTaskMemoBackup(nodes, pinnedNote, settings, new Date(), legacyPinnedNoteCandidates, version));
   await Sharing.shareAsync(file.uri, { mimeType: 'application/json', UTI: 'public.json', dialogTitle: 'TaskMemoデータを書き出す' });
 }
 

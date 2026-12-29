@@ -47,8 +47,10 @@ export function completionHistoryGroups(
     if (node.status === "completed")
       items.push({
         key: `memo:${node.id}`,
-        kind: "memo",
+        kind: node.routineId ? "routineOccurrence" : "memo",
         memo: node,
+        ...(node.routineOriginalDate ? { occurrenceDate: new Date(`${node.routineOriginalDate}T00:00:00`) } : {}),
+        ...(node.routineId ? { outcome: node.routineResult ?? 'completed' } : {}),
         completedAt: node.completedAt ?? node.updatedAt,
       });
     if (routineCategoryForMemo(nodes, node))

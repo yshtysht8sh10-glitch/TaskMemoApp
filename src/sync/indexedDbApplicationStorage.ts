@@ -98,6 +98,28 @@ function isCompletedRecoveryArchive(source: StoredScope, legacyCommitted: string
     !!current && beforeRepair?.deviceId === current.deviceId;
 }
 
+/** Prior-generation data remains evidence; it must never become a Ver4 upload queue. */
+function assertQuiescentPriorEnvelope(raw: string | null, expectedVersion: 2 | 3) {
+  const envelope = validateEnvelope(raw);
+  if (!envelope) return;
+  const sync = envelope.sync as { outbox: unknown[] };
+  const profile = envelope.profile as {
+    pinnedNote?: { dirtySince: unknown; migrationPending: unknown; localBody: unknown; synced?: { value?: { body?: unknown } } | null };
+    features?: { migrationPending: unknown; localIdeasEnabled: unknown; synced?: { value?: { ideasEnabled?: unknown } } | null };
+    legacyPinnedNoteCandidates?: unknown[];
+  } | undefined;
+  const pinned = profile?.pinnedNote, features = profile?.features;
+  if (dataVersion(envelope.dataVersion) !== expectedVersion ||
+      !Number.isSafeInteger(envelope.nextLocalSeq) || (envelope.nextLocalSeq as number) < 1 || sync.outbox.length ||
+      envelope.ownership || envelope.ownershipTransaction || envelope.ownershipRecoverySeed ||
+      !pinned || pinned.dirtySince !== null || pinned.migrationPending !== false ||
+      typeof pinned.localBody !== 'string' || pinned.localBody !== (pinned.synced?.value?.body ?? '') ||
+      !features || features.migrationPending !== false || typeof features.localIdeasEnabled !== 'boolean' ||
+      features.localIdeasEnabled !== (features.synced?.value?.ideasEnabled ?? false) ||
+      !Array.isArray(profile?.legacyPinnedNoteCandidates) || profile.legacyPinnedNoteCandidates.length)
+    throw new Error('旧保存領域に未同期・未確認データがあります。原本を保持してVer4を停止しました。');
+}
+
 /** Web-only adapter. The legacy source is never written, deleted, or silently re-imported. */
 export class IndexedDbTaskMemoApplicationJournal implements ApplicationJournalPersistence {
   private constructor(private readonly database: IDBDatabase, private readonly scope: string) {}
@@ -112,6 +134,8 @@ export class IndexedDbTaskMemoApplicationJournal implements ApplicationJournalPe
     const tx = database.transaction(STORE_NAME, 'readwrite'), done = transactionDone(tx), store = tx.objectStore(STORE_NAME);
     try {
       const destination = await requestResult(store.get(scope)) as StoredScope | undefined;
+      if (await requestResult(store.get(versionedScope(baseScope, 4))))
+        throw new Error('Ver4切替済みです。旧scopeへ戻さず対応版を使用してください。');
       if (!destination) {
         const source = await requestResult(store.get(baseScope)) as StoredScope | undefined;
         if (source && source.scope !== baseScope) throw new Error('保存元のscopeが一致しません。');
@@ -137,10 +161,68 @@ export class IndexedDbTaskMemoApplicationJournal implements ApplicationJournalPe
       return new IndexedDbTaskMemoApplicationJournal(database, scope);
     } catch (error) { try { tx.abort(); } catch { /* transaction already ended */ } await done.catch(() => {}); database.close(); throw error; }
   }
+  /** Authenticated Cloud Ver4 is the source. Old scopes are checked and retained, never converted. */
+  static async openVersion4(baseScope: string, factory = globalThis.indexedDB) {
+    if (!factory) throw new Error('IndexedDBがありません。');
+    const database = await openDatabase(factory, true);
+    const scope3 = versionedScope(baseScope, 3), scope4 = versionedScope(baseScope, 4);
+    const legacy = new TaskMemoV2ApplicationJournal(baseScope), legacy3 = new TaskMemoV2ApplicationJournal(scope3);
+    const legacy4 = new TaskMemoV2ApplicationJournal(scope4);
+    try {
+      const originals = await Promise.all([legacy.loadCommitted(), legacy.loadJournal(), legacy3.loadCommitted(), legacy3.loadJournal(), legacy4.loadCommitted(), legacy4.loadJournal()]);
+      if (originals[4] !== null || originals[5] !== null)
+        throw new Error('Ver4の未確認localStorage原本があります。原本を保持して停止しました。');
+      const [legacyCommitted, legacyJournal, legacy3Committed, legacy3Journal] = originals;
+      const [baseFingerprint, priorFingerprint, emptyFingerprint] = await Promise.all([
+        fingerprint(legacyCommitted, legacyJournal), fingerprint(legacy3Committed, legacy3Journal), fingerprint(null, null),
+      ]);
+      const read = database.transaction(STORE_NAME, 'readonly'), readDone = transactionDone(read);
+      const scopes = [baseScope, scope3, scope4];
+      const [records] = await Promise.all([
+        Promise.all(scopes.map(scope => requestResult(read.objectStore(STORE_NAME).get(scope)) as Promise<StoredScope | undefined>)),
+        readDone,
+      ]);
+      const [base, prior, current] = records;
+      if (records.some((record, index) => record && record.scope !== scopes[index])) throw new Error('保存領域のscopeが一致しません。');
+      const completedArchive = !!base && isCompletedRecoveryArchive(base, legacyCommitted, legacyJournal);
+      if (base && base.legacyFingerprint !== baseFingerprint || prior && prior.legacyFingerprint !== priorFingerprint ||
+          base?.localRecoveryMode || base?.journal != null || prior?.localRecoveryMode || prior?.journal != null ||
+          legacy3Journal !== null || ((legacyJournal !== null || base?.authoritativeRecoveryPlan) && !completedArchive))
+        throw new Error('旧Journal・復旧状態が未確定です。原本を保持してVer4を停止しました。');
+      assertQuiescentPriorEnvelope(base?.committed ?? legacyCommitted, 2);
+      assertQuiescentPriorEnvelope(prior?.committed ?? legacy3Committed, 3);
+      if (prior?.authoritativeRecoveryPlan) {
+        const evidence = ['authoritativeRecoveryPlan', 'preservedRecoveryCommitted', 'preservedRecoveryJournal',
+          'preservedSelfRepairCommitted', 'selfRepairCompletedAt', 'recoveryCompleted', 'localRecoveryMode'] as const;
+        if (!completedArchive || evidence.some(key => canonical(prior[key]) !== canonical(base?.[key])))
+          throw new Error('Ver3の復旧原本を照合できません。原本を保持して停止しました。');
+      }
+      const latest = await Promise.all([legacy.loadCommitted(), legacy.loadJournal(), legacy3.loadCommitted(), legacy3.loadJournal(), legacy4.loadCommitted(), legacy4.loadJournal()]);
+      if (latest.some((value, index) => value !== originals[index])) throw new Error('確認中に旧保存領域が変更されました。');
+      if (!current) {
+        // Check every observed scope again inside the same atomic creation transaction.
+        const tx = database.transaction(STORE_NAME, 'readwrite'), done = transactionDone(tx), store = tx.objectStore(STORE_NAME);
+        let remaining = scopes.length, failure: unknown;
+        for (const [index, key] of scopes.entries()) {
+          const request = store.get(key);
+          request.onsuccess = () => {
+            try {
+              if (canonical(request.result ?? null) !== canonical(records[index] ?? null)) throw new Error('保存領域が並行更新されました。');
+              if (--remaining === 0) store.add({ scope: scope4, committed: null, journal: null, legacyFingerprint: emptyFingerprint });
+            } catch (error) { failure = error; tx.abort(); }
+          };
+        }
+        try { await done; } catch (error) { throw failure ?? error; }
+      }
+      return new IndexedDbTaskMemoApplicationJournal(database, scope4);
+    } catch (error) { database.close(); throw error; }
+  }
+
   async assertNoVersion3Sibling() {
     const tx = this.database.transaction(STORE_NAME, 'readonly');
-    const found = await requestResult(tx.objectStore(STORE_NAME).get(versionedScope(this.scope, 3)));
-    if (found) throw new Error('Ver3切替済みです。Ver2へ戻さず対応版を使用してください。');
+    const found = await Promise.all([3, 4].map(version =>
+      requestResult(tx.objectStore(STORE_NAME).get(versionedScope(this.scope, version as 3 | 4)))));
+    if (found.some(Boolean)) throw new Error('Ver3以降へ切替済みです。Ver2へ戻さず対応版を使用してください。');
   }
 
   static async open(scope: string, factory?: IDBFactory, options: { allowLegacyCopy?: boolean } = {}) {

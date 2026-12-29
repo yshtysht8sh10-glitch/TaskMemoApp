@@ -176,6 +176,11 @@ export function duplicateMemo(
   const sortKey = generateKeyBetween(source.sortKey, next?.sortKey ?? null);
   const duplicate: MemoNode = {
     ...source,
+    nodeRole: undefined,
+    routineGeneration: undefined,
+    routineId: undefined,
+    routineOriginalDate: undefined,
+    routineResult: undefined,
     id,
     sortKey,
     dueAt: source.dueAt ? new Date(source.dueAt) : null,
@@ -218,6 +223,7 @@ export function updateNode(
       dueAt: draft.dueAt === undefined ? node.dueAt : draft.dueAt,
       duePreset: draft.duePreset ?? node.duePreset,
       status,
+      ...(node.routineId && draft.status !== undefined ? { routineResult: status === 'completed' ? 'completed' as const : undefined } : {}),
       completedAt: status === "completed" ? (node.completedAt ?? now) : null,
       repeatRule:
         draft.repeatRule === undefined ? node.repeatRule : draft.repeatRule,
@@ -493,6 +499,7 @@ export function completeMemo(nodes: Node[], id: string, now = new Date()) {
       ? {
           ...node,
           status: "completed" as const,
+          ...(node.routineId ? { routineResult: 'completed' as const } : {}),
           completedAt: now,
           updatedAt: now,
         }
@@ -514,6 +521,7 @@ export function restoreMemo(nodes: Node[], id: string, now = new Date()) {
       ? {
           ...node,
           status: "active" as const,
+          ...(node.routineId ? { routineResult: undefined } : {}),
           completedAt: null,
           updatedAt: now,
         }

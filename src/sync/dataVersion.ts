@@ -1,10 +1,10 @@
-export type DataVersion = 2 | 3;
+export type DataVersion = 2 | 3 | 4;
 export function dataVersion(value: unknown): DataVersion {
   if (value === undefined || value === 2) return 2;
-  if (value === 3) return 3;
+  if (value === 3 || value === 4) return value;
   throw new Error('対応していないデータVerです。原本を保持して読込み・書込みを停止しました。');
 }
-export function versionedScope(scope: string, version: DataVersion) { return version === 3 ? `${scope}/data-v3` : scope; }
+export function versionedScope(scope: string, version: DataVersion) { return version === 2 ? scope : `${scope}/data-v${version}`; }
 /** Explicit one-time local copy. Caller must also confirm all devices/tabs quiescent. */
 export function prepareVersion3Copy(raw: string, journal: string | null): string {
   const e = JSON.parse(raw);
