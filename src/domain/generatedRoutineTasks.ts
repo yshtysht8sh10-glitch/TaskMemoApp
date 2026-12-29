@@ -71,7 +71,7 @@ export function generatedRoutineGroups(nodes: Node[]) {
     groups.set(key, [...(groups.get(key) ?? []), node]);
   }
   return [...groups.entries()].filter(([, items]) => items.length > 1).map(([key, items]) => {
-    const value = (n: MemoNode) => JSON.stringify([n.title, n.body, n.parentId, n.dueAt?.toISOString(), n.duePreset, n.status, n.completedAt?.toISOString(), n.routineResult]);
+    const value = (n: MemoNode) => JSON.stringify([n.title, n.body, n.parentId, n.dueAt?.toISOString(), n.duePreset, n.deadlineSortKey, n.status, n.completedAt?.toISOString(), n.routineResult]);
     // Non-destructive display folding only. A changed timestamp is treated as edited/unknown.
     return { key, ids: items.map(n => n.id).sort(), equivalent: items.every(n => n.createdAt.getTime() === n.updatedAt.getTime() && value(n) === value(items[0])) };
   });

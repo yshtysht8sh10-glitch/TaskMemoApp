@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoNode, Node } from '../models/node';
 import { generateRoutineTasks, generatedRoutineGroups, prepareRoutineDefinitions } from './generatedRoutineTasks';
-import { completeMemo, restoreMemo, hardDeleteNode } from './nodeOperations';
+import { completeMemo, restoreMemo, hardDeleteNode, updateNode } from './nodeOperations';
 import { moveMemoInDeadlineList } from './deadlineView';
 import { createNodeHistory, commitNodeHistory, undoNodeHistory, redoNodeHistory } from './nodeHistory';
 import { setRoutineResult } from './routine';
@@ -13,6 +13,11 @@ const root: Node = { id: 'system-routine', type: 'category', categoryKind: 'rout
 const generated = () => generateRoutineTasks([root, parent()], now, key => `child-${key}`);
 
 describe('generated Routine ordinary tasks', () => {
+  it.each(['missed', 'skipped'] as const)('preserves %s when the editor supplies unchanged completed status during body/deadline edits', result => {
+    const task = memo('closed', { routineId: 'parent', routineOriginalDate: '2026-12-28', status: 'completed', routineResult: result, completedAt: now });
+    const edited = updateNode([task], task.id, { status: 'completed', body: 'edited', dueAt: new Date('2026-12-30T12:00:00Z') }, now)[0] as MemoNode;
+    expect(edited.routineResult).toBe(result);
+  });
   it('keeps ordinary tasks unchanged and creates stable-origin ordinary children, never a child-ID list', () => {
     const normal = memo('ordinary'); const source = [root, parent(), normal];
     const after = generateRoutineTasks(source, now, key => `child-${key}`);
@@ -45,6 +50,7 @@ describe('generated Routine ordinary tasks', () => {
     const b = { ...a, id: 'b' };
     expect(generatedRoutineGroups([a, b])[0]).toMatchObject({ equivalent: true, ids: ['a', 'b'] });
     expect(generatedRoutineGroups([a, { ...b, body: 'edited' }])[0].equivalent).toBe(false);
+    expect(generatedRoutineGroups([{ ...a, deadlineSortKey: 'a0' }, { ...b, deadlineSortKey: 'a1' }])[0].equivalent).toBe(false);
     expect(a.deletedAt).toBeNull();
   });
   it('selects missed/skip and cancellation on the original child, then normal completion clears stale outcome', () => {

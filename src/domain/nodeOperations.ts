@@ -223,7 +223,7 @@ export function updateNode(
       dueAt: draft.dueAt === undefined ? node.dueAt : draft.dueAt,
       duePreset: draft.duePreset ?? node.duePreset,
       status,
-      ...(node.routineId && draft.status !== undefined ? { routineResult: status === 'completed' ? 'completed' as const : undefined } : {}),
+      ...(node.routineId && draft.status !== undefined && status !== node.status ? { routineResult: status === 'completed' ? 'completed' as const : undefined } : {}),
       completedAt: status === "completed" ? (node.completedAt ?? now) : null,
       repeatRule:
         draft.repeatRule === undefined ? node.repeatRule : draft.repeatRule,

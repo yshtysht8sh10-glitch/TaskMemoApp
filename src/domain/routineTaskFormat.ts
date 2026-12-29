@@ -12,7 +12,8 @@ export function hasRoutineTaskFields(value: Record<string, unknown>) {
 export function assertRoutineTaskFields(value: Record<string, unknown>) {
   if (!hasRoutineTaskFields(value)) return;
   const fail = () => { throw Error('新Routine形式が不明または不整合です。原本を保持しました。'); };
-  if (value.type !== 'memo' || (value.nodeRole !== undefined && value.nodeRole !== 'routineDefinition')) fail();
+  if (value.type !== 'memo' || (value.memoType !== undefined && value.memoType !== 'task') ||
+    (value.nodeRole !== undefined && value.nodeRole !== 'routineDefinition')) fail();
   if (value.nodeRole === 'routineDefinition') {
     const g = value.routineGeneration as Record<string, unknown> | undefined;
     if (value.routineId !== undefined || value.routineOriginalDate !== undefined || value.routineResult !== undefined || !g ||

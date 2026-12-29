@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { MemoNode } from '../models/node';
 import { serializeNodeBackup, parseNodeBackup } from './nodeBackup';
 import { assertRoutineTaskFields } from '../domain/routineTaskFormat';
+import { nodeFromV2Value, nodeToV2Value } from '../sync/nodeV2Codec';
 const now = new Date('2026-12-28T00:00:00.000Z');
 const child: MemoNode = { id: 'child', type: 'memo', memoType: 'task', parentId: null, sortKey: 'a0', title: 'test', body: '', createdAt: now, updatedAt: now,
   deletedAt: now, purgedAt: now, dueAt: null, duePreset: 'none', status: 'completed', completedAt: now, repeatRule: null,
@@ -17,4 +18,9 @@ it('rejects unknown outcomes, malformed origins and mismatched format without di
   const backup = JSON.parse(serializeNodeBackup([child]));
   backup.schemaVersion = 5; backup.dataVersion = 3;
   expect(() => parseNodeBackup(JSON.stringify(backup))).toThrow();
+});
+it('rejects Idea provenance in both codec and backup without silently hiding the task', () => {
+  const ideaChild = { ...child, memoType: 'idea' as const };
+  expect(() => nodeFromV2Value(nodeToV2Value(ideaChild))).toThrow();
+  expect(() => parseNodeBackup(serializeNodeBackup([ideaChild]))).toThrow();
 });

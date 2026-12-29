@@ -147,7 +147,7 @@ service cloud.firestore {
         && request.resource.data.expiresAt < request.time + duration.value(2, 'm')
         && (!exists(repairLockPath(userId)) || get(repairLockPath(userId)).data.expiresAt <= request.time
           || get(repairLockPath(userId)).data.owner == request.resource.data.owner);
-      allow delete: if ownsUser(userId) && (protocolWritable(userId, 2) || (protocolWritable(userId, 3) && resource.data.dataVersion == 3)) && resource.data.owner is string
+      allow delete: if ownsUser(userId) && (protocolWritable(userId, 2) || (protocolWritable(userId, 3) && resource.data.dataVersion == 3) || (protocolWritable(userId, 4) && resource.data.dataVersion == 4)) && resource.data.owner is string
         && resource.data.owner.matches('^sync-self-repair-.*');
     }
 

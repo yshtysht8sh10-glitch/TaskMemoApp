@@ -464,7 +464,7 @@ function useFirebaseV2Sync(history: NodeHistory, ready: boolean, onHistory: (his
     return succeeded;
   };
   const repairSync = async (diagnosticOnly = false) => {
-    if (storeRef.current?.dataVersion === 3) throw new Error('Ver3の自己修復は未検証のため停止しています。通常同期とバックアップは使用できます。');
+    if ((storeRef.current?.dataVersion ?? 2) >= 3) throw new Error('新版の自己修復は未検証のため停止しています。通常同期とバックアップは使用できます。');
     const persistence = persistenceRef.current, adapter = adapterRef.current, store = storeRef.current;
     if (repairRunningRef.current || !localRecoveryModeRef.current || !persistence || !adapter || !store) return;
     repairRunningRef.current = true;

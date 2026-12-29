@@ -58,9 +58,10 @@ describe.runIf(enabled)("V2 Firestore Emulator", () => {
     const child = { ...createNode([], 'memo', { parentId: null, title: 'generated', dueAt: at }, at, 'child')[0],
       routineId: 'definition', routineOriginalDate: '2026-12-28' } as MemoNode;
     const db = environment.authenticatedContext('owner').firestore() as unknown as Firestore;
-    const a = await TaskMemoV2ApplicationStore.open(new AtomicMemory(), [child], { deviceId: 'generated-a', dataVersion: 4, now: () => at });
+    const a = await TaskMemoV2ApplicationStore.open(new AtomicMemory(), [child], { deviceId: 'generated-a', dataVersion: 4, bootstrapInitialNodes: true, now: () => at });
     const b = await TaskMemoV2ApplicationStore.open(new AtomicMemory(), [], { deviceId: 'generated-b', dataVersion: 4, bootstrapInitialNodes: false, now: () => at });
-    const ca = new TaskMemoV2SyncController(a, createFirebaseSyncAdapter(db, 'owner', 'test', { emulator: true }));
+    const adapterA = createFirebaseSyncAdapter(db, 'owner', 'test', { emulator: true });
+    const ca = new TaskMemoV2SyncController(a, adapterA);
     const cb = new TaskMemoV2SyncController(b, createFirebaseSyncAdapter(db, 'owner', 'test', { emulator: true }));
     try {
       await ca.start(); await ca.flush(); await cb.start();
@@ -77,6 +78,10 @@ describe.runIf(enabled)("V2 Firestore Emulator", () => {
       await ca.flush();
       await waitFor(() => (b.nodes.find(n => n.id === 'child') as MemoNode)?.status === 'active');
       expect((b.nodes.find(n => n.id === 'child') as MemoNode).routineResult).toBeUndefined();
+      await adapterA.withExclusiveRepair!('sync-self-repair-v4-test', async () => {
+        expect((await getDoc(doc(db, 'users/owner/syncMetadataV2/repairLock'))).exists()).toBe(true);
+      });
+      expect((await getDoc(doc(db, 'users/owner/syncMetadataV2/repairLock'))).exists()).toBe(false);
     } finally { ca.stop(); cb.stop(); }
   }, 20000);
 
