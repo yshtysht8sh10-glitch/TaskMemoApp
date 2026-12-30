@@ -134,5 +134,3 @@ describe.runIf(enabled)('isolated Routine administrative migration REST → auth
     expect((await getDocFromServer(doc(db, `users/${f.identity.uid}/nodesV2/normal`))).data()?.dataVersion).toBe(3);
   }, 30000);
 });
-
-
