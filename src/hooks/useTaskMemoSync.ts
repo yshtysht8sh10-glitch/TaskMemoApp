@@ -349,7 +349,9 @@ function useFirebaseV2Sync(history: NodeHistory, ready: boolean, onHistory: (his
           }
           return;
         }
-        if (guardedRecovery && legacyJournal && !(persistence instanceof IndexedDbTaskMemoApplicationJournal &&
+        // openVersion4 already validates the prior scopes and completed recovery archive.
+        // Its fresh scope must not inherit the prior generation's recovery-completed flag.
+        if (guardedRecovery && version !== 4 && legacyJournal && !(persistence instanceof IndexedDbTaskMemoApplicationJournal &&
             await persistence.isRecoveryCompleted()))
           throw new Error("旧journalとIndexedDBの状態が一致しません。復旧を停止しました。");
         if (await persistence.loadJournal()) await adapter.connect();
